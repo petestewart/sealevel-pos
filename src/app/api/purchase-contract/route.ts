@@ -372,9 +372,7 @@ async function purchaseContractPost(request: Request) {
         typeof token === "string"
           ? verifyCompToken(token, CONTRACT_PURPOSE)
           : null;
-      if (overrideTeacher !== null && overrideTeacher.id !== session.staffId) {
-        overrideTeacher = null;
-      }
+      /* T306: any teacher's PIN, not only the signed-in one's. */
       if (overrideTeacher === null || !spendCompToken(token as string)) {
         return NextResponse.json(
           {

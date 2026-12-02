@@ -4,7 +4,7 @@ import {
   findTeacherPin,
   findTeacherPinByStaff,
   teacherPinExists,
-  teacherPinInfo,
+  sharedPinLength,
   upsertTeacherPin,
   type TeacherPinWrite,
 } from "./db";
@@ -113,53 +113,71 @@ function envPins(): Map<string, string> | null {
 
 export type PinCheck =
   | { ok: true; teacher: TeacherIdentity }
-  | { ok: false; reason: "wrong" | "nopin" | "unavailable" };
+  | { ok: false; reason: "wrong" | "nopin" | "unavailable" | "shared" };
 
 /**
- * Whether this PIN is the signed-in teacher's own. The database first;
- * with none, the env fallback; with neither, `unavailable`, which the
- * verify route reports as such rather than as a wrong PIN. `nopin` is a
- * teacher who has not set one yet (the route sends them to set it up);
- * `wrong` is one answer for every miss, and the scrypt check runs even
- * when there is no row, so a miss and a hit cost the same. PINs are not
- * unique (Pete: "there's no reason to force PINs to be unique"): the
- * gate confirms the teacher the session already names.
+ * Whose PIN this is (T306, Pete: "when a PIN is required, anyone's PIN
+ * should be able to be used (this means all PINs must be unique)"). The
+ * PIN FINDS its teacher by the keyed lookup and is then checked against
+ * that row's scrypt hash; the teacher it names is the one on the record,
+ * whoever is signed in. Migration 11 had let two teachers choose the same
+ * digits, so a lookup matching two rows names nobody (`shared`), and the
+ * admin list says who.
+ *
+ * The signed-in teacher's own row is still tried when the lookup finds
+ * nothing, so a PIN stored under an earlier lookup key (a rotated
+ * POS_PIN_PEPPER or POS_SESSION_SECRET) keeps working for its owner.
+ * `nopin` is now only "you have none and nobody else's matched"; `wrong`
+ * is one answer for every other miss. With no database, the dev env
+ * list, by PIN; with neither, `unavailable`.
  */
 export async function verifyTeacherPin(
   pin: string,
-  teacher: TeacherIdentity,
+  signedIn: TeacherIdentity,
 ): Promise<PinCheck> {
-  /* T89 review: envPins() below refuses the plaintext POS_TEACHER_PINS
-   * list when the target is prod, and nothing else on the comp gate's
-   * path loads the stored target: on a fresh process pointed at the
-   * studio by the SETTING rather than by MINDBODY_TARGET, that guard
-   * read the environment and would have let a dev PIN through against
-   * the real studio. */
+  /* T89 review: envPins() refuses the plaintext list on prod, and that
+   * guard reads target(), so the stored target must be loaded first. */
   await ensureTarget();
-  const found = await findTeacherPinByStaff(String(teacher.id));
+  const found = await findTeacherPin(pinLookup(pin));
   if (found.available) {
-    const row = found.row;
-    /* One scrypt either way. */
-    const matched = pinMatchesHash(pin, row?.pinHash ?? DUMMY_HASH);
-    if (row === null) return { ok: false, reason: "nopin" };
+    if (found.row === null && found.shared === true) {
+      /* One scrypt, as every other answer costs. */
+      pinMatchesHash(pin, DUMMY_HASH);
+      return { ok: false, reason: "shared" };
+    }
+    if (found.row !== null) {
+      const row = found.row;
+      if (!pinMatchesHash(pin, row.pinHash)) return { ok: false, reason: "wrong" };
+      const id = Number(row.staffId);
+      if (!Number.isInteger(id)) return { ok: false, reason: "wrong" };
+      return {
+        ok: true,
+        teacher: {
+          id,
+          name: id === signedIn.id ? signedIn.name : row.name,
+        },
+      };
+    }
+    const own = await findTeacherPinByStaff(String(signedIn.id));
+    if (!own.available) return { ok: false, reason: "unavailable" };
+    const matched = pinMatchesHash(pin, own.row?.pinHash ?? DUMMY_HASH);
+    if (own.row === null) return { ok: false, reason: "nopin" };
     if (!matched) return { ok: false, reason: "wrong" };
-    return { ok: true, teacher };
+    return { ok: true, teacher: signedIn };
   }
   const env = envPins();
   if (env === null) return { ok: false, reason: "unavailable" };
-  /* Constant-time over the whole list, no early exit: the time this
-   * takes must not say whether the PIN is in it. */
-  let hit = false;
-  let any = false;
+  /* Constant-time over the whole list, no early exit. */
+  let hit: string | null = null;
   for (const [candidate, staffId] of env) {
-    if (staffId === String(teacher.id)) {
-      any = true;
-      if (safeEqualStr(candidate, pin)) hit = true;
-    }
+    if (safeEqualStr(candidate, pin)) hit = staffId;
   }
-  if (!any) return { ok: false, reason: "nopin" };
-  if (!hit) return { ok: false, reason: "wrong" };
-  return { ok: true, teacher };
+  if (hit === null) return { ok: false, reason: "wrong" };
+  const id = Number(hit);
+  return {
+    ok: true,
+    teacher: { id, name: id === signedIn.id ? signedIn.name : `Staff ${hit}` },
+  };
 }
 
 /** A real hash of a PIN nobody can type (seven digits), so a miss costs
@@ -206,12 +224,13 @@ export async function setTeacherPin(
   });
 }
 
-/** How many digits the teacher's PIN has, when it was recorded (PINs
- *  set before the length was stored read null); null too without a
- *  database. The discount dialog submits itself at that count. */
+/** How many digits a PIN typed on a pad will have, so the pad can
+ *  submit itself on the last digit (Pete: "I should not have to click
+ *  Done"). T306: since any teacher's PIN is accepted on any pad, this is
+ *  the count EVERY enrolled PIN shares, or null (the Done key) when they
+ *  differ. The staff id is kept for callers; it no longer decides. */
 export async function teacherPinLength(
-  staffId: number | string,
+  _staffId: number | string,
 ): Promise<number | null> {
-  const info = await teacherPinInfo(String(staffId));
-  return info && info.exists ? info.length : null;
+  return sharedPinLength();
 }

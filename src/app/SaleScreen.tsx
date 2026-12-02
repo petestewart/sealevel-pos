@@ -18,6 +18,7 @@ import { toggleTheme } from "./theme";
 import ApprovalDialog, { type ApprovalArmed } from "./ApprovalDialog";
 import { useDisplayMirror } from "./useDisplayMirror";
 import ApprovalWait from "./ApprovalWait";
+import { PromoPicker } from "./PromoPicker";
 import { useSaleApproval } from "./useSaleApproval";
 import ReaderWait from "./ReaderWait";
 import { useReaderPayment } from "./useReaderPayment";
@@ -81,7 +82,10 @@ import {
   PIN_MAX,
   PIN_MIN,
   spreadDiscount,
+  STAFF_DISCOUNT_PERCENT,
   subtotalCents,
+  isStaffPresetKind,
+  type StaffPresetKind,
   type CompKind,
   type CompReason,
   type Discount,
@@ -118,6 +122,8 @@ import OverrideDialog, {
 export interface ModeConfig {
   /** T298: the promotion code every sale gets today, or null. */
   autoPromoCode?: string | null;
+  /** T307: the Promo button's presets. */
+  promoPresets?: { name: string; note: string; code: string }[];
   dryRun: boolean;
   /** T89: who asked for the dry run, "env" (the server) or "browser"
    *  (this iPad's own, which the banner names). Absent before the config
@@ -2183,6 +2189,11 @@ interface ArmedDiscount {
   reason: CompReason;
   teacher: StaffChoice;
   token: string;
+  /** T306: armed with no PIN, because the client is marked as a teacher
+   *  or on trade and this is their own preset. `token` is empty and no
+   *  teacherToken is sent; /api/checkout decides the same thing again
+   *  from its own table. Tied to the client it was armed for. */
+  noPin?: { clientId: string };
 }
 
 /** The discount dialog's steps (T48): the amount and reason (T43/T45/
@@ -2499,6 +2510,15 @@ function PaymentPanel(props: {
    *  the dialog arms it, a tap on the armed control, a client change,
    *  a completed sale, leaving pay mode and an emptied cart clear it. */
   discount: ArmedDiscount | null;
+  /** T306: the attached client's staff discount mark, when known:
+   *  "teacher" or "trade" take their own 30% preset with no PIN. */
+  staffMark: { clientId: string; kind: "teacher" | "trade" } | null;
+  /** T306: bumped by the Cart screen's Discount control, which opens
+   *  this panel's dialog without leaving the cart. */
+  discountAsk: number;
+  /** T306: why the dialog cannot open on this ticket, or null, for the
+   *  Cart screen's own Discount control. */
+  onDiscountBlock: (why: string | null) => void;
   /**
    * T112: the armed override, when the ticket holds an overridden pass or
    * the substitute that stood in for one. The panel does exactly one
@@ -2592,6 +2612,9 @@ function PaymentPanel(props: {
     cartResetNonce,
     discount: comp,
     onDiscountChange: setComp,
+    staffMark,
+    discountAsk,
+    onDiscountBlock,
     override: armedOverride,
     promotionCode,
     onPromotionRefused,
@@ -2790,6 +2813,9 @@ function PaymentPanel(props: {
   const discountDraftRef = useRef(discountDraft);
   discountDraftRef.current = discountDraft;
   const [reasonStep, setReasonStep] = useState<CompStep>("reason");
+  /** T306: the teacher signed in, read when the dialog opens; the name
+   *  on a discount armed with no PIN. */
+  const signedInRef = useRef<StaffChoice | null>(null);
   /** T48: the PIN step. The digits typed (never sent anywhere but
    *  /api/teacher/verify, never kept once answered), the line under the
    *  dots, the lockout, and once a PIN matched, who it named and the
@@ -2871,10 +2897,29 @@ function PaymentPanel(props: {
   const chooseKind = (kind: CompKind) => {
     setReasonDraft((d) => ({ ...d, kind }));
   };
+  /** T306: a preset is a reason AND a figure: 30% and Teacher or
+   *  Cleaner, no note. */
+  const choosePreset = (kind: StaffPresetKind) => {
+    setDiscountDraft({ mode: "percent", entry: String(STAFF_DISCOUNT_PERCENT) });
+    setReasonDraft({ kind, detail: "" });
+  };
   /* ---------------- T79: the amount step's keypad ------------------ */
   /** The discount the drafts describe right now, against the cart's
    *  pre-tax subtotal, or null while the entry is incomplete. */
   const draftDiscount = draftToDiscount(discountDraft, ticketSubtotalCents);
+  /* T306: a preset is the studio's percent and nothing else, so a figure
+   * moved off it takes the preset's reason off too, and a reason chip
+   * is chosen as usual (the route refuses a preset at any other
+   * percent). */
+  useEffect(() => {
+    if (!isStaffPresetKind(reasonDraft.kind)) return;
+    if (
+      discountDraft.mode !== "percent" ||
+      discountDraft.entry !== String(STAFF_DISCOUNT_PERCENT)
+    ) {
+      setReasonDraft({ kind: null, detail: "" });
+    }
+  }, [discountDraft, reasonDraft.kind]);
   const draftOffCents =
     draftDiscount === null
       ? 0
@@ -3386,6 +3431,14 @@ function PaymentPanel(props: {
     setFreshBalanceReport(null);
     resetTender();
   }, [clientId, resetTender]);
+  /* T306: a discount armed with no PIN was for THAT client's mark, so a
+   * different client (or none) takes it off; the server would refuse it. */
+  useEffect(() => {
+    if (comp?.noPin && comp.noPin.clientId !== clientId) {
+      setComp(null);
+      setCompCleared(true);
+    }
+  }, [clientId, comp, setComp]);
 
   /* A cart EDIT retires a stale receipt; warnings stay until dismissed.
    * The empty cart is skipped deliberately: a successful charge clears the
@@ -3477,22 +3530,13 @@ function PaymentPanel(props: {
     dismissGift();
     /* T93: and the typed-card modal, for the same reason. */
     dismissCardEntry();
-    /* T43: a reason dialog left open by a hold that landed just before
-     * Back to items goes the same way, with its draft. */
-    closeReason();
-    if (discounted) {
-      setComp(null);
-      setCompCleared(true);
-    }
-  }, [
-    visible,
-    discounted,
-    dismissPad,
-    dismissGift,
-    dismissCardEntry,
-    closeReason,
-    setComp,
-  ]);
+    /* T306 (Pete: "the user should be able to apply the discount on the
+     * cart page as well as the pay page"): an armed discount now SURVIVES
+     * leaving pay mode, and the reason dialog can be opened from the
+     * Cart screen, so this no longer closes it or clears the comp. The
+     * ticket shows the discount in both modes, and the pricing loop has
+     * always sent it with the cart. */
+  }, [visible, dismissPad, dismissGift, dismissCardEntry]);
 
   /**
    * T95: each part of a gift card ticket is its own Mindbody sale and so
@@ -4249,7 +4293,7 @@ function PaymentPanel(props: {
        way for the same reason. */
     (comp === null ||
       (comp.teacher.id > 0 &&
-        comp.token.length > 0 &&
+        (comp.token.length > 0 || comp.noPin !== undefined) &&
         compValid({ kind: comp.reason.kind, detail: comp.reason.detail }))) &&
     (comped || freeCredit !== null
       ? /* T79: a 100% discount takes no tender; the total is $0. T259:
@@ -5214,7 +5258,7 @@ function PaymentPanel(props: {
             ...overdraftField,
             discount: comp.discount,
             compReason: comp.reason,
-            teacherToken: comp.token,
+            ...(comp.noPin ? {} : { teacherToken: comp.token }),
           }
         : { ...tender, ...overdraftField };
     const isSplit = "split" in payment;
@@ -6742,8 +6786,18 @@ function PaymentPanel(props: {
    * dialog, with a reason complete and a PIN verified, arms. The 700ms
    * hold that used to gate this (T39.6, T43) is gone with its timer,
    * its click-swallowing ref and the "hold to arm" hint. */
-  const openComp = () => {
-    if (!visible || charging) return;
+  const openComp = (fromCart = false) => {
+    if ((!visible && !fromCart) || charging) return;
+    /* T306: who is signed in, for a discount armed with no PIN. */
+    fetch("/api/teacher")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((b) => {
+        const t = b?.teacher;
+        if (t && typeof t.id === "number") {
+          signedInRef.current = { id: t.id, name: String(t.name ?? "") };
+        }
+      })
+      .catch(() => undefined);
     setReasonDraft(EMPTY_COMP_DRAFT);
     setDiscountDraft(EMPTY_DISCOUNT_DRAFT);
     resetCompSteps();
@@ -6763,6 +6817,12 @@ function PaymentPanel(props: {
       charging ||
       reasonDraft.kind === null
     ) {
+      return;
+    }
+    /* T306: the client's own preset needs no PIN. Armed at once, under
+     * the teacher signed in; /api/checkout checks the mark itself. */
+    if (presetNoPin) {
+      armNoPin();
       return;
     }
     pinEntryRef.current = "";
@@ -6859,7 +6919,11 @@ function PaymentPanel(props: {
         );
         setPinNow(Date.now());
       } else if (res.status === 401) {
-        setPinMsg("That PIN does not match any teacher.");
+        setPinMsg(
+          typeof body?.error === "string"
+            ? body.error
+            : "That PIN does not match any teacher.",
+        );
         setPinShake((g) => g + 1);
       } else {
         setPinMsg(
@@ -6966,6 +7030,35 @@ function PaymentPanel(props: {
   /** Discount (or Comp) on the ready step: arm the discount WITH its
    *  reason and the verified teacher. The button exists only on that
    *  step, so this guard is for a stray keyboard Enter. */
+  /** T306: whether the draft is the attached client's own preset, which
+   *  arms with no PIN. */
+  const presetNoPin =
+    staffMark !== null &&
+    clientId !== null &&
+    staffMark.clientId === clientId &&
+    isStaffPresetKind(reasonDraft.kind) &&
+    reasonDraft.kind === (staffMark.kind === "teacher" ? "teacher" : "cleaner") &&
+    draftDiscount !== null &&
+    draftDiscount.mode === "percent" &&
+    draftDiscount.value === STAFF_DISCOUNT_PERCENT;
+  const armNoPin = () => {
+    const reason = draftToReason(reasonDraft);
+    if (reason === null || draftDiscount === null || clientId === null) return;
+    setLines((cur) =>
+      cur.length === 1 && cur[0]?.whole === true ? cur : [],
+    );
+    dismissPad();
+    setComp({
+      discount: draftDiscount,
+      reason,
+      teacher: signedInRef.current ?? { id: 1, name: "the teacher signed in" },
+      token: "",
+      noPin: { clientId },
+    });
+    setCompCleared(false);
+    clearStaleResult();
+    closeReason();
+  };
   const confirmComp = () => {
     const reason = draftToReason(reasonDraft);
     if (
@@ -7050,6 +7143,20 @@ function PaymentPanel(props: {
       openComp();
     }
   };
+  /* T306: the Cart screen's Discount control. A bump opens this dialog
+   * from the cart (the control itself removes an armed discount and
+   * says why when the ticket refuses one). */
+  const lastAsk = useRef(discountAsk);
+  useEffect(() => {
+    if (discountAsk === lastAsk.current) return;
+    lastAsk.current = discountAsk;
+    if (discounted || discountBlock !== null) return;
+    openComp(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [discountAsk]);
+  useEffect(() => {
+    onDiscountBlock(discountBlock);
+  }, [discountBlock, onDiscountBlock]);
 
   /* ONE shared quiet line under the tender: the first real problem with
    * what is on screen, else what is still owed, else the detail of what
@@ -8539,7 +8646,9 @@ function PaymentPanel(props: {
           and drop the drafts and the digits. It stacks like the keypad
           (the same scrim) and owns Escape the same way. The reason never
           reaches Mindbody; the route keeps it. */}
-      {reasonOpen ? (
+      {reasonOpen && typeof document !== "undefined" ? createPortal(
+        /* T306: portalled to the body, because the Cart screen opens it
+           too and the payment surface is hidden there. */
         <div
           className="modal-scrim"
           role="presentation"
@@ -8694,6 +8803,39 @@ function PaymentPanel(props: {
                   enum with the row"), never paste text. T79: three, no
                   Teacher. T106 keeps the list and its order exactly: the
                   kind is stored with the sale. */}
+              {/* T306: the Teacher and Cleaner presets, 30% and the
+                  reason in one tap (Pete: "The reason buttons will be
+                  unneeded in this situation"). Chosen, they stand in for
+                  the chips and the note. */}
+              <div
+                className="pad-chips reason-chips"
+                role="group"
+                aria-label="Staff discount"
+              >
+                {(["teacher", "cleaner"] as const).map((kind) => (
+                  <button
+                    key={kind}
+                    className={
+                      reasonDraft.kind === kind ? "pad-chip on" : "pad-chip"
+                    }
+                    aria-pressed={reasonDraft.kind === kind}
+                    disabled={ticketSubtotalCents <= 0}
+                    onClick={() => choosePreset(kind)}
+                  >
+                    {`${COMP_KIND_LABELS[kind]} ${STAFF_DISCOUNT_PERCENT}%`}
+                  </button>
+                ))}
+              </div>
+              {isStaffPresetKind(reasonDraft.kind) ? (
+                <p className="pad-change discount-effect" role="status">
+                  {presetNoPin
+                    ? `${client?.name ?? "This client"} holds a ${
+                        staffMark?.kind === "trade" ? "trade" : "teacher"
+                      } pass in Mindbody, so no PIN is needed.`
+                    : `${COMP_KIND_LABELS[reasonDraft.kind]} discount. No reason needed. A teacher's PIN is next.`}
+                </p>
+              ) : (
+              <>
               <div
                 className="pad-chips reason-chips"
                 role="group"
@@ -8748,6 +8890,8 @@ function PaymentPanel(props: {
                   }
                 }}
               />
+              </>
+              )}
               </div>
             </div>
             <div className="pad-keys">
@@ -8793,14 +8937,16 @@ function PaymentPanel(props: {
                       ? "Enter 1 to 100 percent"
                       : "Enter an amount"
                     : compValid(reasonDraft)
-                      ? "Next: your PIN"
+                      ? presetNoPin
+                        ? "Apply the discount"
+                        : "Next: a teacher's PIN"
                       : reasonDraft.kind === null
                         ? "Choose a reason"
                         : `Write at least ${COMP_DETAIL_MIN} characters`
                 }
                 onClick={toPinStep}
               >
-                Next
+                {presetNoPin ? "Apply" : "Next"}
               </button>
             </div>
               </>
@@ -8815,7 +8961,7 @@ function PaymentPanel(props: {
             {reasonStep === "pin" ? (
               <>
                 <p className="modal-title">Who is discounting this?</p>
-                <p className="reason-sub">Enter your PIN.</p>
+                <p className="reason-sub">Enter a teacher's PIN.</p>
                 <div
                   key={`dots-${pinShake}`}
                   className={
@@ -9051,7 +9197,7 @@ function PaymentPanel(props: {
             ) : null}
           </div>
         </div>
-      ) : null}
+      , document.body) : null}
       </div>
 
       {/* T70: the ticket's tender lines, under its Total, through the
@@ -12079,6 +12225,37 @@ export default function SaleScreen(props: {
     };
   }, [clientId, availabilityNonce]);
 
+  /* T306: whether the attached client holds a Teacher or Cleaning Trade
+   * pass in Mindbody, so their own 30% preset arms with no PIN. In the
+   * background; until it answers the preset asks for a PIN as before. */
+  const [staffMark, setStaffMark] = useState<
+    { clientId: string; kind: "teacher" | "trade" } | null
+  >(null);
+  useEffect(() => {
+    setStaffMark(null);
+    if (clientId === null) return;
+    let alive = true;
+    fetch(`/api/staff-discount?clientId=${encodeURIComponent(clientId)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((b) => {
+        const k = b?.mark?.kind;
+        if (alive && (k === "teacher" || k === "trade")) {
+          setStaffMark({ clientId, kind: k });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [clientId]);
+  /* T306: the Cart screen's Discount control opens the panel's dialog. */
+  const [discountAsk, setDiscountAsk] = useState(0);
+  const [cartDiscountBlock, setCartDiscountBlock] = useState<string | null>(null);
+  const [cartDiscountNote, setCartDiscountNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (cartDiscountBlock === null) setCartDiscountNote(null);
+  }, [cartDiscountBlock]);
+
   /** Card-on-file and account-credit lookup, on attach and again on every
    *  bump of profileNonce (after a charge). The result gates which method
    *  cards light up and what the header chip shows; /api/checkout re-reads
@@ -14676,7 +14853,7 @@ export default function SaleScreen(props: {
               ? (promoAuto ? `Code ${promoCode} applied automatically.` : `Code ${promoCode} applied by Mindbody.`)
               : pricing
                 ? `Checking code ${promoCode} with Mindbody...`
-                : `Code ${promoCode}.`}
+                : `Code ${promoCode}`}
           </span>
           <button
             className="promo-btn"
@@ -14692,41 +14869,21 @@ export default function SaleScreen(props: {
           </button>
         </div>
       ) : (
-        <div className="promo-entry">
-          <input
-            className="promo-input"
-            value={promoDraft}
-            onChange={(e) => setPromoDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") applyPromo();
-            }}
-            autoComplete="off"
-            autoCorrect="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            enterKeyHint="done"
-            maxLength={50}
-            disabled={charging || promoBlocked !== null}
-            aria-label="Promotion code"
-            placeholder="Promo code"
-          />
-          <button
-            className="promo-btn"
-            disabled={
-              charging || promoBlocked !== null || promoDraft.trim() === ""
-            }
-            onClick={applyPromo}
-          >
-            Apply
-          </button>
-        </div>
+        <PromoPicker
+          presets={props.config?.promoPresets ?? []}
+          disabled={charging}
+          blocked={promoBlocked}
+          onApply={(code) => {
+            if (promoBlocked !== null || charging) return;
+            setPromoNote(null);
+            setPromoCode(code);
+          }}
+        />
       )}
       {promoNote !== null ? (
         <p className="promo-note bad" role="status">
           {`${promoNote} The code was not applied.`}
         </p>
-      ) : promoCode === null && promoBlocked !== null && promoDraft.trim() !== "" ? (
-        <p className="promo-note muted-note">{promoBlocked}</p>
       ) : todaysCode !== null && promoCode === null && autoSkipKey === autoContentKey ? (
         <p className="promo-note muted-note">
           {`Today's code ${todaysCode} does not apply to anything on this ticket.`}
@@ -15312,6 +15469,9 @@ export default function SaleScreen(props: {
             onClientDataStale={onClientDataStale}
             discount={armedDiscount}
             onDiscountChange={setArmedDiscount}
+            staffMark={staffMark}
+            discountAsk={discountAsk}
+            onDiscountBlock={setCartDiscountBlock}
             override={override}
             promotionCode={appliedPromo}
             onPromotionRefused={(sentence) => {
@@ -16187,6 +16347,49 @@ export default function SaleScreen(props: {
                   </>
                 ) : null}
                 {promoField}
+                {/* T306 (Pete: "the user should be able to apply the
+                    discount on the cart page as well as the pay page"):
+                    the same dialog as pay mode's Discount, opened from
+                    the cart, and the same tap takes an armed one off. */}
+                {inPay || !cart.some((l) => !isCardFeeLine(l)) ? null : (
+                  <div className="cart-discount">
+                    <button
+                      className={
+                        armedDiscount !== null ? "comp-hold on" : "comp-hold"
+                      }
+                      disabled={charging}
+                      aria-pressed={armedDiscount !== null}
+                      title={
+                        armedDiscount !== null
+                          ? "Tap to remove the discount"
+                          : (cartDiscountBlock ?? "Discount this sale")
+                      }
+                      onClick={() => {
+                        if (armedDiscount !== null) {
+                          setArmedDiscount(null);
+                        } else if (cartDiscountBlock !== null) {
+                          setCartDiscountNote(cartDiscountBlock);
+                        } else {
+                          setCartDiscountNote(null);
+                          setDiscountAsk((n) => n + 1);
+                        }
+                      }}
+                    >
+                      {armedDiscount !== null
+                        ? `Discount ${
+                            armedDiscount.discount.mode === "percent"
+                              ? `${armedDiscount.discount.value}%`
+                              : money(armedDiscount.discount.value)
+                          }: ${compReasonLine(armedDiscount.reason)}. Tap to remove.`
+                        : "Discount"}
+                    </button>
+                    {cartDiscountNote !== null ? (
+                      <p className="promo-note muted-note" role="status">
+                        {cartDiscountNote}
+                      </p>
+                    ) : null}
+                  </div>
+                )}
                 {/* T70: the tender lines' slot (Payment.dc.html). The
                     panel fills it in pay mode through a portal; empty in
                     shelf mode. */}

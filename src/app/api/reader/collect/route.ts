@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 
 import { verifyCompToken } from "@/lib/auth";
+import { staffDiscountWaivesPin } from "@/lib/staffdiscount";
 import { pairedDeviceId, testReaderOnProdRefusal } from "@/lib/cardreader";
 import {
   discountRefusal,
@@ -109,11 +110,22 @@ export async function POST(request: Request) {
         { status: 409 },
       );
     }
-    const teacher =
-      typeof payload?.teacherToken === "string"
+    /* T306: a marked teacher or trade client's own preset needs no PIN
+     * (the checkout decides the same way from the same table), and any
+     * teacher's PIN stands for the rest. */
+    const waived =
+      payload?.teacherToken === undefined &&
+      (await staffDiscountWaivesPin({
+        clientId: payload?.clientId,
+        discount: d,
+        reasonKind: payload?.compReason?.kind,
+      })) !== null;
+    const teacher = waived
+      ? { id: session.staffId, name: session.name }
+      : typeof payload?.teacherToken === "string"
         ? verifyCompToken(payload.teacherToken, "comp")
         : null;
-    if (teacher === null || teacher.id !== session.staffId) {
+    if (teacher === null) {
       return NextResponse.json(
         { error: "Enter your PIN to discount this sale.", reason: "teacher" },
         { status: 401 },

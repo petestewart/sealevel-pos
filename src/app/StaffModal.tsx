@@ -276,6 +276,15 @@ export default function StaffModal({
   }, [open, required, pinOpen, onClose]);
 
   const valid = username.trim().length >= 3 && password.length > 0;
+  /* T306 (Pete: "when someone signs in, the email address should
+   * auto-complete"): the usernames that have signed in on THIS iPad, kept
+   * in its localStorage (never a password), offered as the field's
+   * suggestions. Read when the gate shows, so a teacher who signed in
+   * earlier finds their address after the first letters. */
+  const [knownUsernames, setKnownUsernames] = useState<string[]>([]);
+  useEffect(() => {
+    if (open) setKnownUsernames(readKnownUsernames());
+  }, [open]);
 
   const signIn = async () => {
     if (busy || !valid) return;
@@ -303,6 +312,7 @@ export default function StaffModal({
         return;
       }
       const t = body?.teacher as Teacher;
+      rememberUsername(sent.username);
       const pinKnown = body?.hasPin;
       setUsername("");
       onTeacherChange(
@@ -458,6 +468,10 @@ export default function StaffModal({
               className="reason-input"
               type="email"
               autoComplete="username"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              list="staff-signin-usernames"
               autoFocus
               placeholder="Mindbody username (email)"
               aria-label="Mindbody username"
@@ -465,6 +479,11 @@ export default function StaffModal({
               disabled={busy}
               onChange={(e) => setUsername(e.target.value)}
             />
+            <datalist id="staff-signin-usernames">
+              {knownUsernames.map((u) => (
+                <option key={u} value={u} />
+              ))}
+            </datalist>
             <PasswordInput
               placeholder="Mindbody password"
               label="Mindbody password"
@@ -575,4 +594,40 @@ function studioToday(): string {
     month: "2-digit",
     day: "2-digit",
   }).format(new Date());
+}
+
+/* T306: the sign-in usernames this iPad has seen succeed, newest first.
+ * Every read and write is wrapped: storage can be missing or refuse
+ * (private mode), and the gate must work without it. */
+const KNOWN_USERNAMES_KEY = "pos_signin_usernames";
+const KNOWN_USERNAMES_MAX = 40;
+
+function readKnownUsernames(): string[] {
+  try {
+    const raw = window.localStorage.getItem(KNOWN_USERNAMES_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed)
+      ? parsed
+          .filter((u): u is string => typeof u === "string" && u.length > 0 && u.length <= 120)
+          .slice(0, KNOWN_USERNAMES_MAX)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberUsername(username: string): void {
+  const u = username.trim();
+  if (u.length < 3 || u.length > 120) return;
+  try {
+    const rest = readKnownUsernames().filter(
+      (x) => x.toLowerCase() !== u.toLowerCase(),
+    );
+    window.localStorage.setItem(
+      KNOWN_USERNAMES_KEY,
+      JSON.stringify([u, ...rest].slice(0, KNOWN_USERNAMES_MAX)),
+    );
+  } catch {
+    /* Nothing kept; the field still works. */
+  }
 }

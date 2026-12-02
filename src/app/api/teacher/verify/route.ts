@@ -29,9 +29,9 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request) {
   const denied = requireSession(request);
   if (denied) return denied;
-  /* The PIN confirms the SIGNED-IN teacher (PINs are not unique since
-   * migration 11), so a discount with nobody signed in is refused here
-   * as every write is: 401 reason staff, and the gate comes back. */
+  /* T306: the PIN names WHOEVER's it is, not only the signed-in
+   * teacher's, but a sign-in is still required, as for every write:
+   * 401 reason staff, and the gate comes back. */
   const actor = await requireActor(request);
   if (actor.denied) return actor.denied;
 
@@ -98,6 +98,19 @@ export async function POST(request: Request) {
         { status: 401 },
       );
     }
+    if (check.reason === "shared") {
+      /* Counted by the claim above, like a miss. */
+      return NextResponse.json(
+        {
+          error:
+            "Two teachers have this PIN, so it cannot say who you are. " +
+            "Set up a new PIN with \"Set up or change your PIN\".",
+          reason: "teacher",
+          shared: true,
+        },
+        { status: 401 },
+      );
+    }
     if (check.reason === "unavailable") {
       return NextResponse.json(
         {
@@ -110,7 +123,7 @@ export async function POST(request: Request) {
     }
     /* Counted by the claim above. */
     return NextResponse.json(
-      { error: "That is not your PIN.", reason: "teacher" },
+      { error: "That PIN does not match any teacher.", reason: "teacher" },
       { status: 401 },
     );
   }

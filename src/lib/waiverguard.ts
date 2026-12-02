@@ -92,7 +92,7 @@ export function claimWaiverOverride(
       { status: 401 },
     ),
   });
-  if (teacher === null || teacher.id !== session.staffId) return refused();
+  if (teacher === null) return refused();
   if (!spendCompToken(parsed.token)) return refused();
   return {
     ok: true,

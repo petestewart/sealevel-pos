@@ -28,13 +28,42 @@
  *  Teacher. A row already filed with either keeps its string. */
 export const COMP_KINDS = ["trade", "damaged", "other"] as const;
 
-export type CompKind = (typeof COMP_KINDS)[number];
+/** T306 (Pete: "on the discounts screen there should be Teacher and
+ *  Cleaner presets. These are 30%. The reason buttons will be unneeded
+ *  in this situation"): two PRESETS, each a reason and a fixed percent
+ *  together. They are kinds like the chips (the record, the Notes line
+ *  and the `reason` column read them the same way) but are not drawn as
+ *  reason chips, and the route refuses one at any other percent. A
+ *  client marked as a teacher or on trade (src/lib/staffdiscount.ts)
+ *  takes their own preset with no PIN. */
+export const STAFF_DISCOUNT_KINDS = ["teacher", "cleaner"] as const;
+export type StaffPresetKind = (typeof STAFF_DISCOUNT_KINDS)[number];
+/** The studio's staff discount, both presets (Pete: "These are 30%"). */
+export const STAFF_DISCOUNT_PERCENT = 30;
+
+export type CompKind = (typeof COMP_KINDS)[number] | StaffPresetKind;
 
 export const COMP_KIND_LABELS: Record<CompKind, string> = {
   trade: "Trade",
   damaged: "Damaged item",
   other: "Other",
+  teacher: "Teacher",
+  cleaner: "Cleaner",
 };
+
+export function isStaffPresetKind(value: unknown): value is StaffPresetKind {
+  return value === "teacher" || value === "cleaner";
+}
+
+/** Whether a kind is one of the reason CHIPS (not a preset). The
+ *  override's reason (T112) takes only these. */
+export function isChipKind(
+  value: unknown,
+): value is (typeof COMP_KINDS)[number] {
+  return (
+    typeof value === "string" && (COMP_KINDS as readonly string[]).includes(value)
+  );
+}
 
 /** The free text's bounds. Required for `trade` and `other` (T67,
  *  Pete: "Trade and Other require notes"), where the kind says nothing
@@ -67,9 +96,7 @@ export function isPinShape(value: unknown): value is string {
 }
 
 export function isCompKind(value: unknown): value is CompKind {
-  return (
-    typeof value === "string" && (COMP_KINDS as readonly string[]).includes(value)
-  );
+  return isChipKind(value) || isStaffPresetKind(value);
 }
 
 /** Whether a draft reason is complete: a kind, and the detail when the

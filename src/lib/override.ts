@@ -49,7 +49,7 @@ import {
   COMP_DETAIL_MIN,
   compHeadline,
   compNeedsDetail,
-  isCompKind,
+  isChipKind,
   type CompReason,
 } from "./comp";
 
@@ -145,7 +145,7 @@ export function parseOverride(raw: unknown): OverrideAsk | string {
     return "an override needs a reason";
   }
   const kind = (reasonRaw as Record<string, unknown>).kind;
-  if (!isCompKind(kind)) {
+  if (!isChipKind(kind)) {
     return "override.reason.kind must be one of the stored reasons";
   }
   const detailRaw = (reasonRaw as Record<string, unknown>).detail;

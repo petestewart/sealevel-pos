@@ -122,6 +122,7 @@ import {
 } from "@/lib/accountcredit";
 import { asksNoChargeCredit } from "@/lib/nochargecredit";
 import { giveNoChargeCredit } from "@/lib/nochargecreditsale";
+import { presetRefusal, staffDiscountWaivesPin } from "@/lib/staffdiscount";
 
 import {
   assertBasket,
@@ -1294,9 +1295,7 @@ async function runCheckout(
      * not authorize this, and a token carried across a sign-out names
      * somebody who is not behind the tap. */
     overrideTeacher = verifyCompToken(override.token, OVERRIDE_PURPOSE);
-    if (overrideTeacher !== null && overrideTeacher.id !== session.staffId) {
-      overrideTeacher = null;
-    }
+    /* T306: any teacher's PIN, not only the signed-in one's. */
     if (overrideTeacher === null) {
       return NextResponse.json(
         {
@@ -1419,9 +1418,7 @@ async function runCheckout(
         typeof token === "string"
           ? verifyCompToken(token, APPROVE_PURPOSE)
           : null;
-      if (approvalTeacher !== null && approvalTeacher.id !== session.staffId) {
-        approvalTeacher = null;
-      }
+      /* T306: any teacher's PIN, not only the signed-in one's. */
       if (approvalTeacher === null) {
         return NextResponse.json(
           {
@@ -1675,17 +1672,32 @@ async function runCheckout(
     );
   }
   let teacher: TeacherIdentity | null = null;
-  if (discount !== null) {
+  /* T306: a client marked as a teacher or on trade takes their own
+   * preset (30%) with no PIN. Decided HERE from our own table, never
+   * from anything the browser says about the client, and only when no
+   * token was sent: a token that came is checked as before. The record
+   * names the teacher signed in. */
+  let staffDiscountMark: Awaited<ReturnType<typeof staffDiscountWaivesPin>> = null;
+  if (discount !== null && teacherTokenRaw === undefined) {
+    staffDiscountMark = await staffDiscountWaivesPin({
+      clientId: payload?.clientId,
+      discount,
+      reasonKind: (payload?.compReason as { kind?: unknown } | undefined)?.kind,
+    });
+    if (staffDiscountMark !== null) {
+      teacher = { id: session.staffId, name: session.name };
+    }
+  }
+  if (discount !== null && staffDiscountMark === null) {
     teacher =
       typeof teacherTokenRaw === "string"
         ? verifyCompToken(teacherTokenRaw, "comp")
         : null;
-    /* T94 review: and it must be THIS teacher's. /api/teacher/verify
-     * only ever mints a token for the signed-in teacher, so a token
-     * naming somebody else is one carried across a sign-out inside its
-     * ten minutes: the name on the record would not be the name behind
-     * the tap. */
-    if (teacher !== null && teacher.id !== session.staffId) teacher = null;
+    /* T306 (Pete: "when a PIN is required, anyone's PIN should be able
+     * to be used"): the token names whoever's PIN was typed, which need
+     * not be the teacher signed in. T94 review's same-teacher check is
+     * gone for that reason; the purpose, the ten minutes and the one
+     * spend still hold. */
     if (teacher === null) {
       return NextResponse.json(
         { error: "Enter your PIN to discount this sale.", reason: "teacher" },
@@ -1749,9 +1761,7 @@ async function runCheckout(
      * a PIN typed to overdraw an account, and separate request fields
      * are no separation while one token answers for both. And this
      * teacher's, for the reason the discount token's check gives. */
-    if (overdraftTeacher !== null && overdraftTeacher.id !== session.staffId) {
-      overdraftTeacher = null;
-    }
+    /* T306: any teacher's PIN, not only the signed-in one's. */
     if (overdraftTeacher === null) {
       return NextResponse.json(
         {
@@ -1862,8 +1872,8 @@ async function runCheckout(
       return NextResponse.json(
         {
           error:
-            "a discount needs a compReason with a kind of trade, damaged " +
-            "or other",
+            "a discount needs a compReason with a kind of trade, damaged, " +
+            "other, teacher or cleaner",
         },
         { status: 400 },
       );
@@ -1894,6 +1904,12 @@ async function runCheckout(
         },
         { status: 400 },
       );
+    }
+    {
+      const presetWhy = presetRefusal(kind, discount);
+      if (presetWhy !== null) {
+        return NextResponse.json({ error: presetWhy }, { status: 400 });
+      }
     }
     if (raw["forStaffId"] !== undefined) {
       /* T79: the Teacher kind is gone with its staff id. */
@@ -2162,7 +2178,11 @@ async function runCheckout(
    * before the rehearsal, which is the first Mindbody call: a second
    * charge on the same token, however it got here, goes back to the PIN
    * step and costs no call. */
-  if (browserDiscount && !spendCompToken(teacherTokenRaw as string)) {
+  if (
+    browserDiscount &&
+    staffDiscountMark === null &&
+    !spendCompToken(teacherTokenRaw as string)
+  ) {
     return NextResponse.json(
       { error: "Enter your PIN to discount this sale.", reason: "teacher" },
       { status: 401 },
