@@ -12332,7 +12332,7 @@ function FrontDesk({
                         ? `Code ${payPromoCode}: ${money(payPriced.discountTotal)} off, by Mindbody.${payPromoAuto ? " Applied automatically." : ""}`
                         : payPricing
                           ? `Checking code ${payPromoCode} with Mindbody...`
-                          : `Code ${payPromoCode}.`}
+                          : `Code ${payPromoCode}`}
                     </span>
                     <button
                       className="promo-btn"

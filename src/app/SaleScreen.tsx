@@ -14853,7 +14853,7 @@ export default function SaleScreen(props: {
               ? (promoAuto ? `Code ${promoCode} applied automatically.` : `Code ${promoCode} applied by Mindbody.`)
               : pricing
                 ? `Checking code ${promoCode} with Mindbody...`
-                : `Code ${promoCode}.`}
+                : `Code ${promoCode}`}
           </span>
           <button
             className="promo-btn"
