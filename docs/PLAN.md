@@ -1483,6 +1483,19 @@ which needs nothing afterwards.
   main) and driven again after merging main: a failed sale showed the
   hold with the charge off, Check again kept it, a reopened dialog
   showed it, Understood cleared it and the next sale stood.
+- [x] **T306 The Cart screen rereads its shelf when it opens.** Built
+  2026-12-01 (Pete: "the Black Friday Committed Membership is inactive
+  but it still shows in the POS app"). Read live on prod the same
+  evening: `GET /sale/contracts` no longer lists it (only 105, 107 and
+  109), and no service, package or product carries the name, so the
+  server was right and the iPad's copy was not. The overlay is always
+  mounted and fetched `/api/catalog` once per page life, and the Home
+  Screen apps are rarely reloaded, so a shelf read before Black Friday
+  ended was still on the counter. Now an open on a shelf older than two
+  minutes (the server cache's own age) rereads it quietly: the shelf
+  stays up meanwhile, a failure keeps it, the cart is not touched
+  (prices are live from `/api/price-cart`). Nothing on the server
+  changed. Typechecked; not driven in a browser.
 - [ ] **T237 Hardware day.** Buy and pair the Terminal, the production
   token, `POS_READER_LIVE=true`. **Never `POS_WRITE_CLIENT_IDS` while the
   studio is open**: it suppresses every write for every other client,

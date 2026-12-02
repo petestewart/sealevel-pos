@@ -1489,6 +1489,11 @@ const MAX_LINE_QUANTITY = 99;
  *  total never feels stale. */
 const PRICE_DEBOUNCE_MS = 400;
 
+/** T306: a shelf older than this is reread quietly when the Cart screen
+ *  opens. The server's own catalog cache (src/lib/catalog.ts) is two
+ *  minutes, so a sooner reread would only get the same copy back. */
+const CATALOG_REREAD_MS = 2 * 60 * 1000;
+
 function money(n: number): string {
   return n.toLocaleString([], { style: "currency", currency: "USD" });
 }
@@ -10889,6 +10894,10 @@ export default function SaleScreen(props: {
   const [catalog, setCatalog] = useState<CatalogState | null>(null);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
+  /** T306: When the shelf on screen was last read from /api/catalog (any of
+   *  the first load, the quiet reread on open, Refresh). */
+  const catalogAt = useRef(0);
+
   /** The active top-level cell: Favorites, or a section name (T76:
    *  Passes, Retail, Rentals). Defaults once the catalog lands:
    *  Favorites when it has anything to show, else the first section
@@ -11985,6 +11994,7 @@ export default function SaleScreen(props: {
       }
       /* The shelf shows the fresh prices too: a teacher who re-adds the
        * dropped item must not get the stale card back. */
+      catalogAt.current = Date.now();
       landCatalog(fresh);
       /* Always a NEW array, even when nothing changed: the teacher asked
        * for a recheck, and only a fresh POST can say whether the stop
@@ -12003,8 +12013,9 @@ export default function SaleScreen(props: {
     }
   }, [rechecking, landCatalog, giftProducts]);
 
-  /** Fetch the shelf once per screen life; the route caches server-side
-   *  for two minutes anyway (T75). A failure renders with a retry button. */
+  /** Fetch the shelf the first time the screen opens; the route caches
+   *  server-side for two minutes anyway (T75). A failure renders with a
+   *  retry button. */
   const loadCatalog = useCallback(() => {
     setCatalogLoading(true);
     setCatalogError(null);
@@ -12012,6 +12023,7 @@ export default function SaleScreen(props: {
       .then(async (r) => {
         const body = await r.json();
         if (!r.ok) throw new Error(body?.error ?? `HTTP ${r.status}`);
+        catalogAt.current = Date.now();
         landCatalog(parseCatalog(body));
         /* The default cell is picked by the effect above, which also
            knows whether Favorites has anything to show. */
@@ -12029,6 +12041,44 @@ export default function SaleScreen(props: {
       loadGiftCards();
     }
   }, [open, catalog, catalogLoading, catalogError, loadCatalog, loadGiftCards]);
+
+  /**
+   * T306: reread the shelf QUIETLY each time the screen opens on a shelf
+   * older than the server's own cache (Pete, 2026-12-01: "the Black
+   * Friday Committed Membership is inactive but it still shows in the
+   * POS app"). The overlay is always mounted and both iPads are Home
+   * Screen apps that are rarely reloaded, so until now the shelf read on
+   * the first open stayed for the life of the page: a membership, pass
+   * or product the studio stopped selling in Mindbody stayed on the
+   * counter for days. Mindbody had already dropped it from
+   * /sale/contracts; only this page's copy still had it.
+   *
+   * Quiet: the shelf on screen stays up while the read is out, a failure
+   * keeps it (the header's Refresh is still there), and the cart is not
+   * touched, since every price on it comes live from /api/price-cart and
+   * a line the studio no longer sells is refused there in Mindbody's
+   * words. Only on the open, never under a teacher's finger.
+   */
+  const quietReread = useRef(false);
+  useEffect(() => {
+    if (!open || catalog === null || quietReread.current) return;
+    if (Date.now() - catalogAt.current < CATALOG_REREAD_MS) return;
+    quietReread.current = true;
+    fetch("/api/catalog")
+      .then(async (r) => {
+        const body = await r.json();
+        if (!r.ok) return;
+        catalogAt.current = Date.now();
+        landCatalog(parseCatalog(body));
+      })
+      .catch(() => {
+        /* Keep the shelf on screen; Refresh is the way to retry. */
+      })
+      .finally(() => {
+        quietReread.current = false;
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on open only
+  }, [open]);
 
   /**
    * The pricing loop: debounce, then POST the cart, and let only the
