@@ -30,8 +30,8 @@ export interface PromoPreset {
 /** The starting list, Pete's first preset. */
 export const DEFAULT_PROMO_PRESETS: PromoPreset[] = [
   {
-    name: "Stone's throw",
-    note: "$20 off, class packs or drop-ins only",
+    name: "Stone's Throw Coffee",
+    note: "$20 off, class packs or drop-ins only. Must have receipt.",
     code: "STONESTHROW",
   },
 ];

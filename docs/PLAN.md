@@ -1509,10 +1509,10 @@ which needs nothing afterwards.
   sale with it, and whether prod has shared PINs.
 - [x] **T307 Promo button with presets.** Built 2026-12-02 (Pete: "make a
   promo button. that opens a modal. they can either select from a preset
-  list or enter a code", first preset Stone's throw, STONESTHROW). The
+  list or enter a code", first preset Stone's Throw Coffee, STONESTHROW). The
   Cart screen and the roster's pay dialog share `PromoPicker`; a preset
   is a name, a line and a code (`app_settings.promo_presets`, admin
-  edited in the drawer, Stone's throw as the starting list), and either
+  edited in the drawer, Stone's Throw Coffee as the starting list), and either
   way the code goes on exactly as T220's typed one did. Test-priced on
   prod for the dummy client: Drop In $28.00 less $20.00, and 1 Week
   Unlimited $115.00 less $20.00 too, because the Mindbody code applies to
