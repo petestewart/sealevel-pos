@@ -42,6 +42,7 @@ import SaleScreen, {
 } from "./SaleScreen";
 import { Hit } from "./Hit";
 import { RecentPurchases } from "./RecentPurchases";
+import { PromoPicker } from "./PromoPicker";
 import {
   ClientProfileCard,
   OPT_IN_EMAIL_FLAG,
@@ -12347,32 +12348,16 @@ function FrontDesk({
                     </button>
                   </div>
                 ) : (
-                  <div className="promo-entry">
-                    <input
-                      className="promo-input"
-                      value={payPromoDraft}
-                      onChange={(e) => setPayPromoDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") applyPayPromo();
-                      }}
-                      autoComplete="off"
-                      autoCorrect="off"
-                      autoCapitalize="none"
-                      spellCheck={false}
-                      enterKeyHint="done"
-                      maxLength={50}
-                      disabled={payStage !== null}
-                      aria-label="Promotion code"
-                      placeholder="Promo code"
-                    />
-                    <button
-                      className="promo-btn"
-                      disabled={payStage !== null || payPromoDraft.trim() === ""}
-                      onClick={applyPayPromo}
-                    >
-                      Apply
-                    </button>
-                  </div>
+                  <PromoPicker
+                    presets={config?.promoPresets ?? []}
+                    disabled={payStage !== null}
+                    blocked={null}
+                    onApply={(code) => {
+                      if (payStage !== null) return;
+                      setPayPromoNote(null);
+                      setPayPromoCode(code);
+                    }}
+                  />
                 )}
                 {payPromoNote !== null ? (
                   <p className="promo-note bad" role="status">

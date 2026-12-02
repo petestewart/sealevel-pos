@@ -24,6 +24,7 @@ import { staffSessionFrom, staffSessionStorage } from "@/lib/staffsession";
 import { ensureTarget, isTargetAdmin, targetSource } from "@/lib/target";
 import { cardReaderEnabled, readerMode } from "@/lib/cardreader";
 import { buildVersion } from "@/lib/version";
+import { promoPresets } from "@/lib/promopresets";
 import { activeAutoPromoCode } from "@/lib/autopromo";
 
 export const dynamic = "force-dynamic";
@@ -169,6 +170,8 @@ export async function GET(request: Request) {
      * screens put it in their code field; Mindbody judges it on each
      * ticket's own pricing, exactly as a typed code. */
     autoPromoCode: await activeAutoPromoCode(),
+    /* T307: the Promo button's presets, a name, a line and a code each. */
+    promoPresets: (await promoPresets()).presets,
     ...(await (async () => {
       const confirm = await customerConfirmsSale();
       return {

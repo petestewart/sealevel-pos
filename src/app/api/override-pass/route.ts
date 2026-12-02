@@ -82,7 +82,7 @@ export async function POST(request: Request) {
    * carried across a sign-out names somebody who is not behind the tap.
    * Checked before any Mindbody call, and NOT spent (see above). */
   const teacher = verifyCompToken(ask.token, OVERRIDE_PURPOSE);
-  if (teacher === null || teacher.id !== session.staffId) {
+  if (teacher === null) {
     return NextResponse.json(
       { error: "Enter your PIN to override this pass.", reason: "teacher" },
       { status: 401 },

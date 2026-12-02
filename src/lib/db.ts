@@ -692,6 +692,33 @@ const MIGRATIONS: { version: number; sql: string }[] = [
         ON reader_payments (state, updated_at);
     `,
   },
+  {
+    /* T306: teacher PINs are unique again (Pete: "when a PIN is
+     * required, anyone's PIN should be able to be used (this means all
+     * PINs must be unique)"), because the PIN now FINDS its teacher
+     * rather than confirming the signed-in one. Migration 11 dropped the
+     * constraint; this puts a unique index back, unless two rows already
+     * share a lookup value, in which case it is skipped (the migration
+     * must not fail and take the database down with it) and the app's
+     * own check (upsertTeacherPin) refuses new collisions, while the
+     * admin list names the teachers who share one so they can change
+     * theirs. Re-run by hand once they have: the index is the backstop
+     * for a race the app's check cannot close. */
+    version: 22,
+    sql: `
+      DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT pin_lookup FROM teacher_pins
+          GROUP BY pin_lookup HAVING count(*) > 1
+        ) THEN
+          CREATE UNIQUE INDEX IF NOT EXISTS teacher_pins_lookup_unique_idx
+            ON teacher_pins (pin_lookup);
+        END IF;
+      END
+      $$;
+    `,
+  },
 ];
 
 let migrated: Promise<boolean> | null = null;
@@ -1178,6 +1205,9 @@ export interface TeacherPinRow {
   name: string;
   setAt: string;
   setVia: string;
+  /** T306: another teacher holds the same PIN (set while migration 11
+   *  allowed it). Neither PIN can be used until one of them changes. */
+  sharesPin?: boolean;
 }
 
 /** The row whose lookup value matches, with its hash for the caller to
@@ -1188,7 +1218,7 @@ export async function findTeacherPin(
   lookup: string,
 ): Promise<
   | { available: false }
-  | { available: true; row: null }
+  | { available: true; row: null; shared?: boolean }
   | { available: true; row: { staffId: string; name: string; pinHash: string } }
 > {
   try {
@@ -1200,6 +1230,9 @@ export async function findTeacherPin(
     );
     const r = res.rows[0];
     if (!r) return { available: true, row: null };
+    /* T306: two rows on one lookup are the duplicates migration 11
+     * allowed; a PIN two teachers share names neither of them. */
+    if (res.rows.length > 1) return { available: true, row: null, shared: true };
     return {
       available: true,
       row: { staffId: String(r.staff_id), name: r.name, pinHash: r.pin_hash },
@@ -1273,6 +1306,37 @@ export async function teacherPinInfo(
   }
 }
 
+/** Whether the unique index on pin_lookup is known to exist (T306). */
+let pinIndexBuilt = false;
+
+/** T306: the one digit count every enrolled PIN shares, or null when
+ *  they differ, any is unrecorded, there are none, or the store did not
+ *  answer. Any teacher's PIN can be typed on any pad now, so a pad may
+ *  only submit itself on a count that fits all of them. */
+export async function sharedPinLength(): Promise<number | null> {
+  try {
+    const p = await ready();
+    if (!p) return null;
+    const res = await p.query(
+      `SELECT count(*) AS n,
+              count(DISTINCT pin_length) AS lengths,
+              count(*) FILTER (WHERE pin_length IS NULL) AS unknown,
+              min(pin_length) AS len
+         FROM teacher_pins`,
+    );
+    const r = res.rows[0];
+    if (!r) return null;
+    if (Number(r.n) === 0 || Number(r.unknown) > 0 || Number(r.lengths) !== 1) {
+      return null;
+    }
+    const n = Number(r.len);
+    return Number.isInteger(n) && n > 0 ? n : null;
+  } catch (err) {
+    logDbError("teacher-pin-read", err);
+    return null;
+  }
+}
+
 export type TeacherPinWrite =
   | { ok: true }
   | { ok: false; reason: "taken" | "unavailable" };
@@ -1291,6 +1355,14 @@ export async function upsertTeacherPin(row: {
   try {
     const p = await ready();
     if (!p) return { ok: false, reason: "unavailable" };
+    /* T306: PINs are unique again. The index (migration 22) is the
+     * backstop; this read is what refuses while existing duplicates kept
+     * the index from being built. */
+    const clash = await p.query(
+      `SELECT 1 FROM teacher_pins WHERE pin_lookup = $1 AND staff_id <> $2 LIMIT 1`,
+      [row.pinLookup, row.staffId],
+    );
+    if (clash.rows.length > 0) return { ok: false, reason: "taken" };
     await p.query(
       `INSERT INTO teacher_pins (staff_id, name, pin_hash, pin_lookup, set_via, pin_length)
        VALUES ($1, $2, $3, $4, $5, $6)
@@ -1300,10 +1372,38 @@ export async function upsertTeacherPin(row: {
              pin_length = excluded.pin_length, set_at = now()`,
       [row.staffId, row.name, row.pinHash, row.pinLookup, row.setVia, row.pinLength],
     );
+    /* T306: a changed PIN may be what ends the last duplicate, so try
+     * the index migration 22 had to skip. */
+    if (!pinIndexBuilt) {
+      await p
+        .query(
+          `DO $$
+           BEGIN
+             IF NOT EXISTS (
+               SELECT pin_lookup FROM teacher_pins
+               GROUP BY pin_lookup HAVING count(*) > 1
+             ) THEN
+               CREATE UNIQUE INDEX IF NOT EXISTS teacher_pins_lookup_unique_idx
+                 ON teacher_pins (pin_lookup);
+             END IF;
+           END
+           $$;`,
+        )
+        .then(async () => {
+          const idx = await p.query(
+            `SELECT 1 FROM pg_indexes WHERE indexname = 'teacher_pins_lookup_unique_idx'`,
+          );
+          if (idx.rows.length > 0) pinIndexBuilt = true;
+        })
+        .catch(() => undefined);
+    }
     return { ok: true };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    if (message.includes("teacher_pins_pin_lookup_key")) {
+    if (
+      message.includes("teacher_pins_pin_lookup_key") ||
+      message.includes("teacher_pins_lookup_unique_idx")
+    ) {
       /* Not an outage: no cooldown, no once-per-kind log. */
       return { ok: false, reason: "taken" };
     }
@@ -1318,14 +1418,26 @@ export async function listTeacherPins(): Promise<TeacherPinRow[] | null> {
     const p = await ready();
     if (!p) return null;
     const res = await p.query(
-      `SELECT staff_id, name, set_at, set_via FROM teacher_pins ORDER BY name`,
+      `SELECT staff_id, name, set_at, set_via,
+              (SELECT count(*) FROM teacher_pins o
+                WHERE o.pin_lookup = t.pin_lookup) > 1 AS shares_pin
+         FROM teacher_pins t ORDER BY name`,
     );
-    return res.rows.map((r) => ({
+    const rows = res.rows.map((r) => ({
       staffId: String(r.staff_id),
       name: r.name as string,
       setAt: (r.set_at as Date).toISOString(),
       setVia: r.set_via as string,
+      sharesPin: r.shares_pin === true,
     }));
+    const sharing = rows.filter((r) => r.sharesPin);
+    if (sharing.length > 0) {
+      console.warn(
+        `[teacher-pins] ${sharing.length} teachers share a PIN with someone: ` +
+          sharing.map((r) => `${r.name} (${r.staffId})`).join(", "),
+      );
+    }
+    return rows;
   } catch (err) {
     logDbError("teacher-pin-read", err);
     return null;

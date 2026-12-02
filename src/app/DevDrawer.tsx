@@ -614,6 +614,7 @@ function SettingsPanel({
       <DisplayTypedCardPanel open={open} admin={mode?.targetAdmin === true} />
       <CardReaderPanel open={open} admin={mode?.targetAdmin === true} />
       <AutoPromoPanel open={open} admin={mode?.targetAdmin === true} />
+      <PromoPresetsPanel open={open} admin={mode?.targetAdmin === true} />
       <SignupModePanel open={open} admin={mode?.targetAdmin === true} />
       <p className="muted">
         The rest is stored in this browser. Applies immediately, no restart.
@@ -1558,6 +1559,162 @@ function dayWords(d: string): string {
     day: "numeric",
     timeZone: "UTC",
   });
+}
+
+/* --- The Promo button's presets (T307) --------------------------------
+ *
+ * Pete: "they can either select from a preset list or enter a code."
+ * A name, a line for the teacher and a Mindbody code each; everyone sees
+ * the list, an admin edits it. Mindbody decides what each code is worth.
+ */
+
+interface PromoPresetRow {
+  name: string;
+  note: string;
+  code: string;
+}
+
+function PromoPresetsPanel({ open, admin }: { open: boolean; admin: boolean }) {
+  const [rows, setRows] = useState<PromoPresetRow[] | null>(null);
+  const [source, setSource] = useState("default");
+  const [writable, setWritable] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/promo-presets");
+      if (!res.ok) return;
+      const body = await res.json();
+      setRows(Array.isArray(body?.presets) ? body.presets : []);
+      setSource(String(body?.source ?? "default"));
+      setWritable(body?.configured === true && body?.available === true);
+    } catch {
+      /* Quiet: nothing else depends on it. */
+    }
+  }, []);
+
+  useEffect(() => {
+    if (open) void load();
+  }, [load, open]);
+
+  const save = async () => {
+    if (rows === null) return;
+    setBusy(true);
+    setError(null);
+    setDone(null);
+    try {
+      const res = await fetch("/api/admin/promo-presets", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ presets: rows }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(String(body?.error ?? `HTTP ${res.status}`));
+        return;
+      }
+      setDone("Saved. Each iPad picks it up within 30 seconds.");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (rows === null) return null;
+  const edit = (i: number, key: keyof PromoPresetRow, value: string) =>
+    setRows((r) => (r ? r.map((x, j) => (j === i ? { ...x, [key]: value } : x)) : r));
+  return (
+    <>
+      <div className="dev-label">promo presets</div>
+      <p className="muted">
+        {rows.length === 0
+          ? "None. The Promo button offers only a typed code."
+          : rows.map((r) => `${r.name} (${r.code})`).join(", ") + "."}
+        {source === "default" ? " The starting list; not saved yet." : ""}
+      </p>
+      {done ? <p className="dev-changed">{done}</p> : null}
+      {error ? <p className="dev-target-error">{error}</p> : null}
+      {admin ? (
+        !writable ? (
+          <p className="muted">No database answering, so this cannot be changed here.</p>
+        ) : (
+          <>
+            {rows.map((r, i) => (
+              <div key={i} className="dev-preset">
+                <label className="dev-setting">
+                  <span className="dev-setting-label">name</span>
+                  <input
+                    type="text"
+                    className="dev-text"
+                    value={r.name}
+                    maxLength={40}
+                    onChange={(e) => edit(i, "name", e.target.value)}
+                    aria-label="Preset name"
+                  />
+                </label>
+                <label className="dev-setting">
+                  <span className="dev-setting-label">note</span>
+                  <input
+                    type="text"
+                    className="dev-text"
+                    value={r.note}
+                    maxLength={80}
+                    onChange={(e) => edit(i, "note", e.target.value)}
+                    aria-label="Preset note"
+                  />
+                </label>
+                <label className="dev-setting">
+                  <span className="dev-setting-label">code</span>
+                  <input
+                    type="text"
+                    className="dev-text"
+                    value={r.code}
+                    maxLength={50}
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    onChange={(e) => edit(i, "code", e.target.value)}
+                    aria-label="Preset code"
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="dev-target-btn"
+                  disabled={busy}
+                  onClick={() => setRows((x) => (x ? x.filter((_, j) => j !== i) : x))}
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+            <div className="dev-target-buttons">
+              <button
+                type="button"
+                className="dev-target-btn"
+                disabled={busy || rows.length >= 20}
+                onClick={() => setRows((x) => [...(x ?? []), { name: "", note: "", code: "" }])}
+              >
+                Add a preset
+              </button>
+              <button
+                type="button"
+                className="dev-target-btn dev-target-go"
+                disabled={busy}
+                onClick={() => void save()}
+              >
+                {busy ? "Saving" : "Save"}
+              </button>
+            </div>
+          </>
+        )
+      ) : null}
+    </>
+  );
 }
 
 function AutoPromoPanel({ open, admin }: { open: boolean; admin: boolean }) {

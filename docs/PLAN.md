@@ -1483,6 +1483,40 @@ which needs nothing afterwards.
   main) and driven again after merging main: a failed sale showed the
   hold with the charge off, Check again kept it, a reopened dialog
   showed it, Understood cleared it and the next sale stood.
+- [x] **T306 Staff discounts, the cart's Discount, any teacher's PIN,
+  sign-in suggestions.** Built 2026-12-02 (Pete: "We need to track who is
+  teachers and who is on trades (cleaners, etc). Whenever the client is
+  one of them, the discount should not require a PIN", Teacher and
+  Cleaner presets at 30%, the discount on the cart page too, the email
+  auto-completing at sign-in, and "anyone's PIN should be able to be
+  used (this means all PINs must be unique)"). Who is a teacher or on
+  trade is read from the client's own Mindbody passes, by name ("Teacher
+  Sealevel" 319/412, "Teacher - Sealevel Teachers Only" 81, "Cleaning
+  Trade" 308; Pete called them memberships, the API has them as
+  `clientservices`), `src/lib/staffdiscount.ts`, cached two minutes.
+  The presets are comp kinds `teacher` and `cleaner`, refused at any
+  percent but 30, and a payer holding the matching pass arms their own
+  with no PIN; `/api/checkout` and `/api/reader/collect` decide that
+  again from the same read. A PIN now FINDS its teacher (the record names
+  whose PIN it was); the same-teacher check is gone from every PIN
+  purpose. Migration 22 puts the unique index on `pin_lookup` back
+  unless duplicates exist (then a PIN two teachers share is refused with
+  a sentence and the admin list names them); a new PIN another teacher
+  holds is refused. The pad submits itself only when every enrolled PIN
+  has one length. Sign-in offers the usernames that signed in on that
+  iPad (localStorage). Driven on prod in dry run: a teacher client's
+  Teacher 30% armed from the Cart screen with no PIN. Owed: one live
+  sale with it, and whether prod has shared PINs.
+- [x] **T307 Promo button with presets.** Built 2026-12-02 (Pete: "make a
+  promo button. that opens a modal. they can either select from a preset
+  list or enter a code", first preset Stone's throw, STONESTHROW). The
+  Cart screen and the roster's pay dialog share `PromoPicker`; a preset
+  is a name, a line and a code (`app_settings.promo_presets`, admin
+  edited in the drawer, Stone's throw as the starting list), and either
+  way the code goes on exactly as T220's typed one did. Test-priced on
+  prod for the dummy client: Drop In $28.00 less $20.00, and 1 Week
+  Unlimited $115.00 less $20.00 too, because the Mindbody code applies to
+  the whole Classes category.
 - [ ] **T237 Hardware day.** Buy and pair the Terminal, the production
   token, `POS_READER_LIVE=true`. **Never `POS_WRITE_CLIENT_IDS` while the
   studio is open**: it suppresses every write for every other client,

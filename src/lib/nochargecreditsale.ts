@@ -210,7 +210,7 @@ export async function giveNoChargeCredit(
       },
       { status: 401 },
     );
-  if (teacher === null || teacher.id !== session.staffId) return pinRefused();
+  if (teacher === null) return pinRefused();
   if (!spendCompToken(ask.token)) return pinRefused();
 
   const log = (outcome: string, extra = "") =>
