@@ -1,0 +1,15 @@
+{
+  "id": "/display",
+  "name": "Sealevel Customer Screen",
+  "short_name": "Customer Screen",
+  "start_url": "/display",
+  "scope": "/display",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "background_color": "#f0efee",
+  "theme_color": "#f0efee",
+  "icons": [
+    { "src": "/display-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/display-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
