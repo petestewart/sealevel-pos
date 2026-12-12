@@ -1483,6 +1483,16 @@ which needs nothing afterwards.
   main) and driven again after merging main: a failed sale showed the
   hold with the charge off, Check again kept it, a reopened dialog
   showed it, Understood cleared it and the next sale stood.
+- [x] **T306 The customer screen installs full screen on Android.**
+  Built 2026-12-12 (Pete, moving the customer screen to a Samsung Galaxy
+  tablet: full screen with no address bar "was always the idea"). Only
+  `/display` links a web app manifest (`public/display.webmanifest`,
+  `display: "fullscreen"`, standalone as the fallback, scope and start
+  `/display`, two icons), so Chrome's "Install app" opens it with no
+  browser bars; the teacher's page links none and is unchanged. Opened
+  in a plain Chrome tab on Android instead, the first touch asks for
+  full screen. Seen served by `next dev` (the link on `/display` only,
+  `application/manifest+json`); not yet installed on the tablet.
 - [ ] **T237 Hardware day.** Buy and pair the Terminal, the production
   token, `POS_READER_LIVE=true`. **Never `POS_WRITE_CLIENT_IDS` while the
   studio is open**: it suppresses every write for every other client,
