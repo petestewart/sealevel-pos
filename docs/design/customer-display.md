@@ -170,12 +170,15 @@ Kiosk posture: Add to Home Screen, then iPadOS Guided Access to pin the
 app and disable the home button. The page itself hides nothing it should
 not, because it holds nothing.
 
-**The idle screen is also where a student starts on their own.** Under
-the greeting, one 64px button: **"New here? Sign up"**. See "Self-serve"
-below: it is what keeps a new student from tying up the teacher during a
-rush, and it changes the display from a screen the teacher drives to one
-the student can drive for the two things that need no teacher decision,
-registering and signing the waiver.
+**The idle screen starts nothing (T240, Pete, 2026-12-16).** It is the
+greeting and one line. It used to carry one 64px button, "New here? Sign
+up", which let a student start a sign-up alone; Pete: "The customer
+screen should not have the 'New here?' etc ability for the customer to
+start signing up for an account. The teacher should start that process
+when needed." So the button and the route behind it are gone, and the
+sign-up is put on this screen from the teacher's iPad like every other
+scene. See "Self-serve" below for what stayed: the student still types
+and signs alone, and the teacher still meets the result in a tray.
 
 ---
 
@@ -187,17 +190,34 @@ student can do so without tying up the teacher from signing other students
 in." Under the scene model as first written, registration starts from the
 teacher's iPad and the teacher then waits on the result, which is the
 opposite of that. So registration and the waiver, the two scenes with no
-teacher decision in them, become **self-serve**: the student starts them
-from the idle screen, finishes them alone, and the teacher meets the result
-when there is a gap.
+teacher decision in them, become **self-serve**: the student finishes
+them alone, and the teacher meets the result when there is a gap.
 
-**Two kinds of request, one protocol.** A display request now has an
-`initiator`: `teacher` (ticket, approval, contract, and a waiver sent for
-an existing client) or `display` (self-serve sign-up). Same table, same
-hub, same `complete`/`refuse` routes, same rule that the display never
-writes to Mindbody. The one new route is `POST /api/display/start`, which
-the display calls with a kind (`signup` for now), and which the server
-accepts only from a paired display with no request in progress.
+**Who starts it changed (T240, Pete, 2026-12-16).** As first built
+(T204) the student started the sign-up from the idle screen, through
+`POST /api/display/start`, the one route the DISPLAY could put a scene
+up with, and the request carried `initiator: "display"`. Both are gone.
+A teacher starts it now, with one 64px control, "Sign up on customer
+screen", in two places: the header's display row (which then reads
+"Sign-up is on the customer screen" beside "Cancel sign-up"), and
+walk-in search's "Nobody found", beside "New client", so the choice
+reads as the teacher types or the student types. The tap is
+`POST /api/display/present` with `{kind: "register"}` and nothing else:
+behind the device session and that teacher's sign-in, the server builds
+the scene exactly as the old route did (the cached required-field list,
+the waiver text, the waiver's sha256 on the private half) and records
+the teacher's staff id. A browser holding only the `pos_display` cookie
+can now put up no scene at all. One teacher tap replaces one student
+tap; everything after it is unchanged, so the rush case this section
+answers still holds: the student types and signs while the teacher
+carries on with the queue.
+
+**One protocol.** Every request is teacher-started (`initiator:
+"teacher"`; `display` survives only on rows written before T240). A
+sign-up is told apart by its KIND, `register`, which is what arms its
+two clocks, words the busy answer and puts a finished one in the tray.
+Same table, same hub, same `complete`/`refuse` routes, same rule that
+the display never writes to Mindbody.
 
 **The sign-up flow on the display**, one scene with steps, the student
 holding the iPad the whole way:
@@ -294,8 +314,9 @@ While it holds the screen:
 
 ### Walkthrough: the teacher needs the screen (Pete, 2026-09-19)
 
-The situation: a new student, Sam, tapped "New here? Sign up" and is
-halfway through typing their email. The teacher is ringing up Jo, who is
+The situation: a new student, Sam, is signing up on the customer screen
+(the teacher put the sign-up there, T240) and is halfway through typing
+their email. The teacher is ringing up Jo, who is
 next in line.
 
 **Case 1, the live ticket mirror.** The teacher adds a drop-in to Jo's
@@ -353,8 +374,8 @@ on the client the same way.
   student who wandered off cannot block Jo's approval, and Take over is
   rarely needed.
 - Only one thing holds the screen at a time. The server refuses a
-  second self-serve start while any request is in progress, and a
-  teacher's present either waits, takes over, or is overridden. There is
+  second sign-up while any request is in progress, and a teacher's
+  present either waits, takes over, or is overridden. There is
   no state where two flows both believe they own the display.
 
 **Take over is a plain tap, no PIN and no confirm.** It costs Sam thirty
@@ -531,14 +552,13 @@ approval is a precondition the server checks, not an action that charges.
 
 ## Scene 3: registration
 
-**Trigger.** Two ways in. The student's own, from the idle screen's
-"New here? Sign up" (the self-serve flow above, which is the one a rush
-uses). And the teacher's: T59b's New Client modal gains "Let them type
-it", enabled when a display is connected, for the case where the teacher
-is already talking to them; it presents `register` with no payload beyond
-what the form needs (which fields are required, from
-`requiredClientFields` as the modal already reads them) and continues
-into the waiver the same way, so both ways produce the same result shape.
+**Trigger.** One way in since T240: the teacher's "Sign up on customer
+screen", in the header's display row and beside "New client" in walk-in
+search's "Nobody found". It presents `register` with no payload from the
+browser; the server builds what the form needs (which fields are
+required, from `requiredClientFields`, and the waiver text) and the
+scene continues into the waiver. The student's own way in, the idle
+screen's "New here? Sign up", was removed (Pete, 2026-12-16).
 
 **On the display.** First name, last name, email, phone, and two
 consent checkboxes, "Email me" and "Text me", both ticked by default
@@ -685,10 +705,12 @@ order Pete listed them. Each is one PLAN.md item with its own done-when.
 3. **Waiver.** Scene 1 end to end, including the document upload probe.
 4. **Ticket approval** and the `customer_confirms_sale` setting with the
    server-side gate.
-5. **Sign-up, self-serve.** The idle screen's button, the `display`
-   initiator and `/api/display/start`, the form-then-waiver flow, the
-   tray with its gold badge, Create finalising both, the search hit, and
-   the take-over rule. This is the item that answers the rush.
+5. **Sign-up, self-serve.** The form-then-waiver flow, the tray with
+   its gold badge, Create finalising both, the search hit, and the
+   take-over rule. This is the item that answers the rush. Built with
+   the idle screen's own button, the `display` initiator and
+   `/api/display/start`; T240 removed all three and gave the start to
+   the teacher.
 6. **Contract**, with the `ClientSignature` probe.
 
 ## Questions for Pete

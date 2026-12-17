@@ -5,10 +5,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 /**
  * The sign-up tray (T204, Phase 2.5 item 5).
  *
- * A student who tapped "New here? Sign up" on the customer screen is
- * not in Mindbody yet: their typed form and their signature are waiting
- * on the server, and the teacher meets them HERE, at a moment of their
- * own choosing, rather than by waiting on a result. So this is a count
+ * A student who finished the sign-up on the customer screen (a teacher
+ * puts it there since T240) is not in Mindbody yet: their typed form
+ * and their signature are waiting on the server, and the teacher meets
+ * them HERE, at a moment of their own choosing, rather than by waiting
+ * on a result. So this is a count
  * in the header ("2 signed up") in the `--gold` role, which is badges
  * and counts, and one tap opens the list.
  *

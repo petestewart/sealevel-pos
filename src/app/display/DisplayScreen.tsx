@@ -50,7 +50,8 @@ type Scene =
   /* T202: the waiver carries its request id, because this is the first
    *  scene the STUDENT answers: completing and refusing both name it. */
   | { kind: "waiver"; requestId: string; payload: WaiverPayload }
-  /* T204: the self-serve sign-up, the one scene the STUDENT puts up. */
+  /* T204: the sign-up, typed by the student. Since T240 a TEACHER puts
+   *  it up, like every other scene: this screen starts nothing. */
   | { kind: "register"; requestId: string; payload: SignupPayload }
   /* T205: the membership contract, signed the way the waiver is. */
   | { kind: "contract"; requestId: string; payload: ContractPayload };
@@ -92,36 +93,6 @@ export default function DisplayScreen() {
   /** T203: the line a "Take over" leaves on the screen for a few seconds
    *  before the next scene, so a student is not simply interrupted. */
   const [notice, setNotice] = useState<string | null>(null);
-  /** T204: the self-serve sign-up's own tap, and what to say when the
-   *  server will not have it (the front desk is using the screen). */
-  const [starting, setStarting] = useState(false);
-  const [startError, setStartError] = useState<string | null>(null);
-
-  const startSignup = useCallback(async () => {
-    setStartError(null);
-    setStarting(true);
-    try {
-      const res = await fetch("/api/display/start", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ kind: "signup" }),
-      });
-      const body = await res.json().catch(() => null);
-      if (!res.ok) {
-        setStartError(
-          typeof body?.error === "string"
-            ? body.error
-            : "That did not start. Please ask the front desk.",
-        );
-      }
-      /* The scene arrives on the stream, like every other scene: the
-       * server's picture is the one that wins. */
-    } catch {
-      setStartError("No answer from the front desk. Please try again.");
-    } finally {
-      setStarting(false);
-    }
-  }, []);
 
   /* The banner and the mode, from the answer /api/config gives a browser
    * with no session at all: banner text, dry run and the target. */
@@ -515,25 +486,13 @@ export default function DisplayScreen() {
                 ? "Ready. The front desk will put anything you need to read or sign on this screen."
                 : "Reconnecting to the front desk."}
             </p>
-            {/* T204: the one thing a student may start themselves. It
-                needs no teacher decision, and it is what keeps a new
-                student out of the queue during a rush. Only when the
-                stream is up: a button that cannot reach the server is
-                worse than no button. */}
-            {live ? (
-              <button
-                className="display-start"
-                disabled={starting}
-                onClick={() => void startSignup()}
-              >
-                {starting ? "One moment" : "New here? Sign up"}
-              </button>
-            ) : null}
-            {startError ? (
-              <p className="display-note" role="status">
-                {startError}
-              </p>
-            ) : null}
+            {/* T240 (Pete: "The customer screen should not have the
+                'New here?' etc ability for the customer to start
+                signing up for an account. The teacher should start that
+                process when needed."): NOTHING on this screen starts
+                anything. The idle screen is the greeting and one line,
+                and every scene, the sign-up included, is put here from
+                the front desk iPad. */}
             {!durable ? (
               <p className="display-note">
                 This pairing is held in memory only, so a server restart will

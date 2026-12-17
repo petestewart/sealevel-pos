@@ -436,8 +436,9 @@ const MIGRATIONS: { version: number; sql: string }[] = [
      * on the screen in front of them, and nothing is ever read back out
      * of it as a fact about Mindbody.
      *
-     * `initiator` is "teacher" or "display" (the self-serve sign-up,
-     * built later); `status` is pending / completed / refused /
+     * `initiator` is "teacher" or "display" (T204's student-started
+     * sign-up; nothing writes it since T240, when the teacher took
+     * over starting one); `status` is pending / completed / refused /
      * cancelled / expired. `consumed_at` is the one-finalisation handle:
      * a result may be spent once, by the teacher's iPad, and never
      * again. Nullable and additive throughout, and a deployed database
@@ -1950,14 +1951,14 @@ export async function sweepDisplayRequests(
 }
 
 /**
- * T204: every self-serve sign-up waiting for a teacher, newest last.
+ * T204: every finished sign-up waiting for a teacher, newest last.
  * Completed, unconsumed and inside its four hours; anything else is
  * either spent, refused or gone. The tray reads this beside the hub's
  * own memory, which is what makes a signature and a typed name survive
  * a restart between the student tapping agree and the teacher creating
  * them.
  */
-export async function listSelfServeSignups(
+export async function listSignups(
   now = new Date(),
   limit = 50,
 ): Promise<DisplayRequestRow[]> {
@@ -1969,7 +1970,7 @@ export async function listSelfServeSignups(
               requested_by_staff_id, created_at, completed_at, consumed_at,
               expires_at
          FROM display_requests
-        WHERE kind = 'register' AND initiator = 'display'
+        WHERE kind = 'register'
           AND status = 'completed' AND consumed_at IS NULL
           AND expires_at > $1
         ORDER BY completed_at ASC

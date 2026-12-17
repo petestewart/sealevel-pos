@@ -42,6 +42,8 @@ import PinModal from "./PinModal";
 import DuplicateModal, { type DuplicateMatch } from "./DuplicateModal";
 import NewClientModal from "./NewClientModal";
 import SignupTray, { ago as signupAgo } from "./SignupTray";
+import { useSignupStart } from "./useSignupStart";
+import type { SignupStart } from "./useSignupStart";
 import type {
   PendingSignupRow,
   SignupOutcome,
@@ -1408,6 +1410,12 @@ function FrontDesk({
    * object around them is not, and closePayDialog is a dependency of
    * three other callbacks. */
   const cancelPayApproval = payApproval.cancel;
+  /* T240: the teacher starts a sign-up on the customer screen; the
+   * student no longer can. One piece, drawn in two places: the header's
+   * display row and walk-in search's "Nobody found". */
+  const signupStart = useSignupStart({
+    onStaffSessionEnded: () => setTeacher(null),
+  });
   /** Which stage the approval is at, as a plain string, so the Escape
    *  handler below can depend on it without depending on the object. */
   const payApprovalStage = payApproval.approval?.stage ?? null;
@@ -7405,8 +7413,9 @@ function FrontDesk({
       {config?.banner ? <p className="studio-banner">{config.banner}</p> : null}
 
       {/* T200: the customer display, when there is one. Absent until a
-          teacher pairs one, which is every counter today. */}
-      <DisplayMark />
+          teacher pairs one, which is every counter today. T240: and the
+          one control that puts a sign-up on it. */}
+      <DisplayMark signup={signupStart} />
 
       {/* T204: the self-serve sign-ups waiting for a teacher. Absent
           when there are none, which is most of the day. */}
@@ -8965,6 +8974,17 @@ function FrontDesk({
                     yet. The form prefills from the search when it looked
                     like a name (two words, no digits or @). Booking mode
                     only; the attach modal gets this in T59c. */}
+                {/* T240: and the same person may type it themselves. Two
+                    ways to the same new student, side by side: the
+                    teacher types (New client) or the student does, on
+                    the customer screen. When no screen is paired or it
+                    is not answering, the line above the two says so in
+                    words and the tap does nothing else. */}
+                {(signupStart.note ?? signupStart.unavailable) !== null ? (
+                  <p className="signup-start-note" role="status">
+                    {signupStart.note ?? signupStart.unavailable}
+                  </p>
+                ) : null}
                 <div className="modal-actions new-client-actions">
                   <button
                     className="modal-confirm go"
@@ -8977,6 +8997,39 @@ function FrontDesk({
                   >
                     New client
                   </button>
+                  {signupStart.up !== null ? (
+                    <button
+                      className="modal-cancel"
+                      onClick={() => signupStart.cancel()}
+                    >
+                      Cancel sign-up on customer screen
+                    </button>
+                  ) : signupStart.blocked ? (
+                    <button
+                      className="modal-cancel"
+                      disabled={signupStart.working}
+                      onClick={() => signupStart.takeOver()}
+                    >
+                      Take over customer screen
+                    </button>
+                  ) : (
+                    <button
+                      className="modal-cancel"
+                      disabled={signupStart.working}
+                      onClick={() => {
+                        void signupStart.start().then((went) => {
+                          /* It is up: the search is finished, and the
+                             header says the sign-up is on the screen,
+                             with its own Cancel. */
+                          if (went) closeSearch();
+                        });
+                      }}
+                    >
+                      {signupStart.working
+                        ? "One moment"
+                        : "Sign up on customer screen"}
+                    </button>
+                  )}
                 </div>
               </>
             ) : null}
@@ -11254,104 +11307,80 @@ function AuthGate() {
  * silent for 45 seconds or said it went away, which is what a teacher
  * needs to know BEFORE sending a waiver to a dead screen.
  *
- * Two sources, deliberately: the `/api/display/events` stream, which is
- * what makes it immediate, and a 30 second poll of /api/admin/display,
- * which is what makes it right when the stream is refused (nobody signed
- * in) or dropped. Neither calls Mindbody.
+ * T240: it also carries the one control that puts a sign-up on that
+ * screen, now that the student cannot start one, and says so while one
+ * is up. What it draws comes from `useSignupStart`, which took over the
+ * two sources this used to read for itself (the events stream and the
+ * 30 second poll), so the row and walk-in search's own copy of the
+ * control cannot disagree.
  */
-function DisplayMark() {
-  const [state, setState] = useState<{
-    paired: boolean;
-    connected: boolean;
-    name: string | null;
-  } | null>(null);
-
-  const read = useCallback(() => {
-    fetch("/api/admin/display")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((body) => {
-        if (!body) return;
-        setState({
-          paired: body.paired === true,
-          connected: body.connected === true,
-          name: body.name ?? null,
-        });
-      })
-      .catch(() => undefined);
-  }, []);
-
-  useEffect(() => {
-    read();
-    const timer = setInterval(read, 30_000);
-    return () => clearInterval(timer);
-  }, [read]);
-
-  useEffect(() => {
-    let source: EventSource | null = null;
-    let retry: ReturnType<typeof setTimeout> | null = null;
-    let stopped = false;
-    const open = () => {
-      if (stopped) return;
-      try {
-        source = new EventSource("/api/display/events");
-      } catch {
-        return;
-      }
-      const mark = (connected: boolean) => (ev: MessageEvent) => {
-        let paired = true;
-        try {
-          const data = JSON.parse(ev.data);
-          if (typeof data?.paired === "boolean") paired = data.paired;
-        } catch {
-          /* An event with no body still says which it was. */
-        }
-        setState((prev) => ({
-          paired,
-          connected,
-          name: prev?.name ?? null,
-        }));
-      };
-      source.addEventListener("connected", mark(true));
-      source.addEventListener("disconnected", mark(false));
-      /* A completed or refused scene is a later item's to act on; here it
-       * is only evidence that the screen is alive. */
-      source.addEventListener("completed", () => read());
-      source.addEventListener("refused", () => read());
-      source.addEventListener("error", () => {
-        /* Refused (nobody signed in) or dropped. Close and try again in
-         * fifteen seconds rather than letting EventSource hammer a 401
-         * every three. */
-        source?.close();
-        source = null;
-        if (!stopped && retry === null) {
-          retry = setTimeout(() => {
-            retry = null;
-            open();
-          }, 15_000);
-        }
-      });
-    };
-    open();
-    return () => {
-      stopped = true;
-      if (retry !== null) clearTimeout(retry);
-      source?.close();
-    };
-  }, [read]);
-
-  if (state === null || !state.paired) return null;
+function DisplayMark(props: { signup: SignupStart }) {
+  const s = props.signup;
+  if (!s.known || !s.paired) return null;
+  const up = s.up !== null;
   return (
-    <p
-      className={state.connected ? "display-mark-row" : "display-mark-row away"}
-      role="status"
+    <div
+      className={
+        up
+          ? "display-mark-row signup-up"
+          : s.connected
+            ? "display-mark-row"
+            : "display-mark-row away"
+      }
     >
-      <span className="display-dot" aria-hidden="true" />
-      <span>
-        {state.connected
-          ? `Customer display connected${state.name ? `: ${state.name}` : ""}`
-          : "Customer display is not responding"}
-      </span>
-    </p>
+      <p className="display-mark-text" role="status">
+        <span className="display-dot" aria-hidden="true" />
+        <span>
+          {up
+            ? "Sign-up is on the customer screen"
+            : s.connected
+              ? `Customer display connected${s.name ? `: ${s.name}` : ""}`
+              : "Customer display is not responding"}
+        </span>
+      </p>
+      {/* T240 (Pete: "The teacher should start that process when
+          needed"): the one control that puts the sign-up on the
+          customer screen, and, while it is there, the one that takes it
+          back. With the screen not answering the line beside it already
+          says so, and a tap gets the server's own sentence under it. */}
+      {up ? (
+        <button className="display-signup-button" onClick={() => s.cancel()}>
+          Cancel sign-up
+        </button>
+      ) : s.takingOver ? (
+        <button className="display-signup-button" onClick={() => s.cancel()}>
+          Cancel
+        </button>
+      ) : (
+        <>
+          {s.blocked ? (
+            <button
+              className="display-signup-button"
+              disabled={s.working}
+              onClick={() => s.takeOver()}
+            >
+              Take over
+            </button>
+          ) : null}
+          <button
+            className="display-signup-button"
+            disabled={s.working}
+            onClick={() => void s.start()}
+          >
+            {s.working
+              ? "One moment"
+              : s.blocked
+                ? "Try again"
+                : "Sign up on customer screen"}
+          </button>
+        </>
+      )}
+      {s.note ? (
+        <p className="display-mark-note" role="status">
+          {s.note}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
