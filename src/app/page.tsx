@@ -410,15 +410,22 @@ type PayOutcome =
  */
 type RosterSort = "signin" | "last" | "first";
 
-/* T52 (Pete): "the sort options should be in order: sign-in order,
- * first name, last name". */
-const ROSTER_SORTS: { value: RosterSort; label: string }[] = [
-  { value: "signin", label: "Sign-in order" },
-  { value: "first", label: "First name" },
-  { value: "last", label: "Last name" },
-];
+/** The two orders the Name column head switches between (T239). */
+type RosterNameSort = Exclude<RosterSort, "signin">;
+
+/* T239: what the column heads call each order. T52 (Pete): "the sort
+ * options should be in order: sign-in order, first name, last name",
+ * which is why a first tap on Name is first name. */
+const ROSTER_SORT_LABEL: Record<RosterSort, string> = {
+  signin: "sign-in order",
+  first: "first name",
+  last: "last name",
+};
 
 const ROSTER_SORT_KEY = "pos.rosterSort";
+/** T239: which of the two name orders the Name head goes back to after a
+ *  spell in sign-in order. Beside the choice itself, never instead of it. */
+const ROSTER_NAME_SORT_KEY = "pos.rosterNameSort";
 
 /** How many history fetches the background sweep keeps in flight at once.
  *  Modest on purpose: the sweep is a nicety and must never crowd out the
@@ -546,11 +553,21 @@ function StarIcon() {
   );
 }
 
-/** Paired up/down arrows: opens the roster-order menu. */
-function SortIcon() {
+/** Paired up/down arrows: a roster column head that sorts when tapped
+ *  and is not the current order (T239). */
+function SortIcon({ size = 16 }: { size?: number }) {
   return (
-    <Icon d="M7 4v16m0 0-3.5-3.5M7 20l3.5-3.5M17 20V4m0 0-3.5 3.5M17 4l3.5 3.5" />
+    <Icon
+      d="M7 4v16m0 0-3.5-3.5M7 20l3.5-3.5M17 20V4m0 0-3.5 3.5M17 4l3.5 3.5"
+      size={size}
+    />
   );
+}
+
+/** One arrow up: the column head the roster is sorted by, A to Z or
+ *  1 upwards (T239). */
+function SortUpIcon() {
+  return <Icon d="M12 20V4m0 0-6.5 6.5M12 4l6.5 6.5" size={18} width={2.6} />;
 }
 
 /** Pencil: switches the notes modal into its editing state. */
@@ -1835,9 +1852,9 @@ function FrontDesk({
    * an effect so the server render and first client render agree.
    */
   const [rosterSort, setRosterSort] = useState<RosterSort>("signin");
-  /** Whether the sort menu (anchored under the header's sort icon) is
-   *  open. Pure UI state; the choice itself is rosterSort. */
-  const [sortMenuOpen, setSortMenuOpen] = useState(false);
+  /** T239: the name order the Name head returns to from sign-in order.
+   *  First name until the teacher picks last name once. */
+  const [nameSort, setNameSort] = useState<RosterNameSort>("first");
   /** Whether the class picker (behind the header's "Change class") is
    *  open. Pure UI state; the selection itself is activeId. */
   const [classPickerOpen, setClassPickerOpen] = useState(false);
@@ -2017,6 +2034,14 @@ function FrontDesk({
       if (stored === "signin" || stored === "last" || stored === "first") {
         setRosterSort(stored);
       }
+      /* T239: an iPad that chose a name order before the second key
+       * existed keeps that order as the one Name goes back to. */
+      const name = localStorage.getItem(ROSTER_NAME_SORT_KEY);
+      if (name === "last" || name === "first") {
+        setNameSort(name);
+      } else if (stored === "last" || stored === "first") {
+        setNameSort(stored);
+      }
     } catch {
       /* keep the default */
     }
@@ -2024,8 +2049,12 @@ function FrontDesk({
 
   const pickRosterSort = useCallback((value: RosterSort) => {
     setRosterSort(value);
+    if (value !== "signin") setNameSort(value);
     try {
       localStorage.setItem(ROSTER_SORT_KEY, value);
+      if (value !== "signin") {
+        localStorage.setItem(ROSTER_NAME_SORT_KEY, value);
+      }
     } catch {
       /* applies for this session anyway */
     }
@@ -2435,17 +2464,6 @@ function FrontDesk({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [counterModal, waiverPrompt, infoView, profileView]);
-
-  /** Escape closes the sort menu (outside taps close it via its scrim).
-   *  Nothing here ever writes, so no in-flight guard is needed. */
-  useEffect(() => {
-    if (!sortMenuOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setSortMenuOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [sortMenuOpen]);
 
   /** Escape closes the cancel-booking dialog too, except mid-write: once
    *  the removal is on the wire the dialog waits for the answer, because a
@@ -3430,7 +3448,6 @@ function FrontDesk({
    */
   const openSale = useCallback((mode: "shelf" | "pay") => {
     setPickerFor(null);
-    setSortMenuOpen(false);
     setSaleMode(mode);
     setSaleOpen(true);
   }, []);
@@ -4509,7 +4526,6 @@ function FrontDesk({
   const openMember = useCallback(
     (entry: RosterEntry) => {
       setPickerFor(null);
-      setSortMenuOpen(false);
       setMemberView({
         clientId: entry.clientId,
         name: entry.name,
@@ -7281,7 +7297,6 @@ function FrontDesk({
       title={calendarLabel}
       onClick={() => {
         setClassPickerOpen(false);
-        setSortMenuOpen(false);
         setPickerFor(null);
         /* Open on the month of the day being viewed, else this month. */
         const k = viewDate ?? todayKey;
@@ -7379,7 +7394,6 @@ function FrontDesk({
     why: null,
     onTap: () => {
       setPickerFor(null);
-      setSortMenuOpen(false);
       setStaffOpen(true);
     },
   });
@@ -7743,10 +7757,19 @@ function FrontDesk({
           shared grid template so the payment and balance columns line up
           down the list, and NOTHING is behind a tap. The expandable row
           this replaced was the friction Pete asked to remove; detail
-          moved into it missed the point. The right end of the header row
-          carries the sort control: a quiet 44px icon over the actions
-          column, opening an anchored menu -- it superseded the pill bar
-          (T15), which crowded the roster it ordered. */}
+          moved into it missed the point.
+
+          T239 (Pete: "It should be easy to adjust the sort setting in
+          the sign in page by tapping on the column header, and it should
+          be obviously indicated what the sorting is by."): the column
+          heads ARE the sort control. "#" over the line numbers is
+          sign-in order, Mindbody's own; Name is first name, and a second
+          tap is last name. The head the list is sorted by is drawn in
+          the accent with an arrow and a bar under it, the Name head
+          spells out WHICH name, and the right end of the row says the
+          order in words, so nothing has to be opened to know. This
+          replaced the 44px icon and its menu (T15's successor to the
+          pill bar), which hid the order behind a tap. */}
       {sortedEntries.length > 0 ? (
         <div
           className="roster-head"
@@ -7754,15 +7777,15 @@ function FrontDesk({
              should scroll the student list to the very top". Since T55
              the list is the scroll container and this row stays put
              above it, so it is the natural "back to the top" target for
-             a teacher thirty rows down. The sort control, its scrim and
-             its menu keep their own taps (T60 review: only those, not
-             the whole actions column, which is 328px of head above the
-             check-in chips and scrolls like the rest). */
+             a teacher thirty rows down. Since T239 the two sorting heads
+             keep their own taps (and send the list to the top
+             themselves, a new order being read from its start); every
+             other part of the row still scrolls. */
           role="button"
           tabIndex={0}
           aria-label="Scroll to the top of the list"
           onClick={(e) => {
-            if ((e.target as HTMLElement).closest("button, .pass-scrim, .sort-dd")) return;
+            if ((e.target as HTMLElement).closest("button")) return;
             scrollRosterToTop();
           }}
           onKeyDown={(e) => {
@@ -7773,65 +7796,87 @@ function FrontDesk({
             }
           }}
         >
-          {/* T115: indented past the line numbers, so the label sits
-              over the names it heads. */}
-          <span className="head-name" aria-hidden="true">
-            Name
+          {/* Over the name and the badge columns together: the badge
+              column has no label, and "Last name" needs the room in
+              portrait. */}
+          <span className="head-sorts">
+            {/* T115's line number is Mindbody's sign-in order, so its
+                head is that order's control. It reaches the screen edge
+                so the target is wider than the 30px of digits under
+                it. */}
+            <button
+              className={
+                rosterSort === "signin"
+                  ? "head-sort head-sort-no current"
+                  : "head-sort head-sort-no"
+              }
+              aria-pressed={rosterSort === "signin"}
+              aria-label="Sort by sign-in order"
+              title="Sort by sign-in order"
+              onClick={() => {
+                pickRosterSort("signin");
+                scrollRosterToTop();
+              }}
+            >
+              <span className="head-sort-in">
+                #
+                {/* 14px: "#" and its arrows share the 26px the number
+                    slot has in portrait. */}
+                {rosterSort === "signin" ? (
+                  <SortUpIcon />
+                ) : (
+                  <SortIcon size={14} />
+                )}
+              </span>
+            </button>
+            {/* The label starts where the names do (T115). */}
+            <button
+              className={
+                rosterSort === "signin" ? "head-sort" : "head-sort current"
+              }
+              aria-pressed={rosterSort !== "signin"}
+              aria-label={
+                rosterSort === "first"
+                  ? "Sorted by first name. Tap to sort by last name"
+                  : rosterSort === "last"
+                    ? "Sorted by last name. Tap to sort by first name"
+                    : `Sort by ${ROSTER_SORT_LABEL[nameSort]}`
+              }
+              title={
+                rosterSort === "first"
+                  ? "Tap to sort by last name"
+                  : rosterSort === "last"
+                    ? "Tap to sort by first name"
+                    : `Sort by ${ROSTER_SORT_LABEL[nameSort]}`
+              }
+              onClick={() => {
+                pickRosterSort(
+                  rosterSort === "first"
+                    ? "last"
+                    : rosterSort === "last"
+                      ? "first"
+                      : nameSort,
+                );
+                scrollRosterToTop();
+              }}
+            >
+              <span className="head-sort-in">
+                {rosterSort === "signin"
+                  ? "Name"
+                  : ROSTER_SORT_LABEL[rosterSort]}
+                {rosterSort === "signin" ? <SortIcon /> : <SortUpIcon />}
+              </span>
+            </button>
           </span>
-          {/* T71: the badge column, no label. */}
-          <span aria-hidden="true" />
           <span aria-hidden="true">Payment</span>
           <span className="cell-bal" aria-hidden="true">
             Account
           </span>
-          {/* The chip column: no label needed. */}
-          <span aria-hidden="true" />
-          <span className="head-actions">
-            <button
-              className="row-icon"
-              aria-haspopup="dialog"
-              aria-expanded={sortMenuOpen}
-              aria-label="Roster order"
-              title="Roster order"
-              onClick={() => setSortMenuOpen((o) => !o)}
-            >
-              <SortIcon />
-            </button>
-            {sortMenuOpen ? (
-              <>
-                <div
-                  className="pass-scrim"
-                  role="presentation"
-                  onClick={() => setSortMenuOpen(false)}
-                />
-                <div
-                  className="sort-dd"
-                  role="dialog"
-                  aria-label="Roster order"
-                >
-                  {ROSTER_SORTS.map((s) => (
-                    <button
-                      key={s.value}
-                      className={
-                        rosterSort === s.value ? "pass-opt current" : "pass-opt"
-                      }
-                      aria-pressed={rosterSort === s.value}
-                      onClick={() => {
-                        pickRosterSort(s.value);
-                        setSortMenuOpen(false);
-                      }}
-                    >
-                      <span className="pass-check">
-                        {rosterSort === s.value ? <CheckIcon /> : null}
-                      </span>
-                      <span className="pass-opt-text">
-                        <span className="pass-opt-name">{s.label}</span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </>
-            ) : null}
+          {/* Over the chip and the actions columns, which have no labels:
+              the order in words. Not a control; a tap here scrolls to
+              the top like the rest of the row. */}
+          <span className="head-sorted" role="status">
+            Sorted by {ROSTER_SORT_LABEL[rosterSort]}
           </span>
         </div>
       ) : null}

@@ -585,38 +585,6 @@ button {
   color: var(--ok);
 }
 
-/* Roster order: ONE quiet 44px icon at the right end of the column-header
- * row (it superseded the pill bar, which crowded the roster it orders),
- * opening an anchored menu with the active order checked. Same 44px
- * standing as the undo control: an occasional deliberate tap, recorded as
- * the deliberate exception to the 64px floor. */
-.head-actions {
-  position: relative;
-  display: flex;
-  justify-content: flex-end;
-}
-
-.sort-dd {
-  position: absolute;
-  top: calc(100% + 10px);
-  right: 0;
-  z-index: 25;
-  min-width: 260px;
-  padding: 0;
-  border: 2px solid var(--rule);
-  border-radius: 0;
-  background: var(--surface);
-  box-shadow: var(--shadow-lg);
-  display: grid;
-  gap: 0;
-  animation: pos-fade 120ms ease-out;
-}
-
-/* Sort options reuse the dropdown-option idiom minus the fact columns. */
-.sort-dd .pass-opt {
-  grid-template-columns: 20px minmax(0, 1fr);
-}
-
 /* The search input plus its Search button (T16: search fires on submit,
  * never while typing, so the button is the visible half of "press
  * Enter"). */
@@ -744,8 +712,7 @@ button {
    * at 16px tabular figures without ellipsizing. */
   /* Actions 328px = chip 120 + undo/trash 44 + buy 44 + profile 44 +
    * Mindbody link 44 + four 8px gaps (the Buy bag joined the cell for
-   * the second live test, the profile icon in T42); the header's sort
-   * icon rides the same column. The chip is budgeted at what "checked
+   * the second live test, the profile icon in T42). The chip is budgeted at what "checked
    * in" actually renders (120px at 16px/600 with its padding), not its
    * 104px min-width: the T39 review found the widest chip overlapping
    * the undo control in a 260px column sized to the minimum. Every slot
@@ -968,10 +935,108 @@ button {
   border: 0;
 }
 
-/* The roster head's "Name" starts where the names do, past the number
- * slot (30px plus the 10px gap). */
-.roster-head > .head-name {
-  padding-left: 40px;
+/* --- T239: the column heads are the sort control ---------------------
+ * Pete: "It should be easy to adjust the sort setting in the sign in page
+ * by tapping on the column header, and it should be obviously indicated
+ * what the sorting is by." Two heads sort: "#" over T115's line numbers
+ * (sign-in order) and Name (first name, then last name on a second tap).
+ * Both are 64px tall, so the head row is too; the quiet 44px icon and its
+ * menu, the recorded exception to the 64px floor, are gone.
+ *
+ * The head the list is sorted by is the accent (selected, the token's
+ * one meaning), heavier, with an up arrow and a 4px bar sitting on the
+ * row's rule: never colour alone. A head that sorts but is not the order
+ * keeps the kicker's muted ink and carries the paired arrows, which is
+ * what tells it from Payment and Account, which do not sort. */
+.shell > .roster-head {
+  min-height: 64px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+/* Over the name column and the unlabelled badge column together, and
+ * out through the row's left padding so "#" reaches the screen edge. */
+.roster-head > .head-sorts {
+  grid-column: 1 / span 2;
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  margin-left: -20px;
+}
+
+.head-sort {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  min-height: 64px;
+  margin: 0;
+  padding: 0 16px 0 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-align: left;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.head-sort:active {
+  background: var(--surface-2);
+}
+
+.head-sort:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* The label, its arrow, and the bar under them: as wide as the words,
+ * while the button around it takes the whole of the column for a tap. */
+.head-sort-in {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.head-sort-in svg {
+  flex: 0 0 auto;
+}
+
+.head-sort.current {
+  color: var(--accent);
+  font-weight: 800;
+}
+
+.head-sort.current .head-sort-in {
+  box-shadow: inset 0 -4px 0 var(--accent);
+}
+
+/* "#": the row's 20px inset, the 30px number slot and the 10px gap
+ * before the names, so the Name head starts exactly where the names do.
+ * The "#" and its arrow sit over the digits. */
+.head-sort.head-sort-no {
+  flex: 0 0 auto;
+  width: 60px;
+  padding: 0 10px 0 20px;
+}
+
+.head-sort-no .head-sort-in {
+  width: 30px;
+  justify-content: center;
+  gap: 0;
+}
+
+/* The order in words, over the chip and the actions columns (neither has
+ * a label). Not a control: the kicker's own muted ink. */
+.roster-head > .head-sorted {
+  grid-column: 5 / span 2;
+  min-width: 0;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* The roster's fixed icon block between the name and the payment (back
@@ -1277,7 +1342,6 @@ button {
 
 @media (prefers-reduced-motion: reduce) {
   .pass-dd,
-  .sort-dd,
   .modal {
     animation: none;
   }
@@ -7447,8 +7511,19 @@ textarea.reason-note-field:disabled::placeholder {
     width: 26px;
   }
 
-  .roster-head > .head-name {
-    padding-left: 32px;
+  /* T239: the "#" head follows the number slot in (12px inset, 26px
+   * slot, 6px gap), so Name still starts where the names do. */
+  .roster-head > .head-sorts {
+    margin-left: -12px;
+  }
+
+  .head-sort.head-sort-no {
+    width: 44px;
+    padding: 0 6px 0 12px;
+  }
+
+  .head-sort-no .head-sort-in {
+    width: 26px;
   }
 
   .pay-name {
