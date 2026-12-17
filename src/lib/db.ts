@@ -1104,32 +1104,91 @@ export async function findTeacherPin(
   }
 }
 
-/** One teacher's PIN row by staff id, for the discount gate: the PIN is
- *  checked against the SIGNED-IN teacher, never looked up on its own.
+/** Every enrolled PIN's row with its hash, for the PIN gate (T238): any
+ *  teacher's PIN is accepted whoever is signed in, so the gate checks the
+ *  typed digits against each row and the one that matches says who typed
+ *  them. A studio's worth of rows, so one read of the whole table.
  *  `available` says whether the store answered at all. */
-export async function findTeacherPinByStaff(
-  staffId: string,
-): Promise<
+export async function listTeacherPinHashes(): Promise<
   | { available: false }
-  | { available: true; row: null }
-  | { available: true; row: { staffId: string; name: string; pinHash: string } }
+  | {
+      available: true;
+      rows: {
+        staffId: string;
+        name: string;
+        pinHash: string;
+        pinLength: number | null;
+      }[];
+    }
 > {
   try {
     const p = await ready();
     if (!p) return { available: false };
     const res = await p.query(
-      `SELECT staff_id, name, pin_hash FROM teacher_pins WHERE staff_id = $1`,
-      [staffId],
+      `SELECT staff_id, name, pin_hash, pin_length FROM teacher_pins`,
     );
-    const r = res.rows[0];
-    if (!r) return { available: true, row: null };
     return {
       available: true,
-      row: { staffId: String(r.staff_id), name: r.name, pinHash: r.pin_hash },
+      rows: res.rows.map((r) => {
+        const n = Number(r.pin_length);
+        return {
+          staffId: String(r.staff_id),
+          name: r.name as string,
+          pinHash: r.pin_hash as string,
+          pinLength:
+            r.pin_length !== null && Number.isInteger(n) && n > 0 ? n : null,
+        };
+      }),
     };
   } catch (err) {
     logDbError("teacher-pin-read", err);
     return { available: false };
+  }
+}
+
+/** Fill in a PIN's length where it was never recorded (a PIN set before
+ *  migration 10), once the PIN itself has just matched and so its length
+ *  is known (T238). Only the length, never the digits; never throws, and
+ *  never overwrites a recorded one. */
+export async function recordTeacherPinLength(
+  staffId: string,
+  length: number,
+): Promise<void> {
+  try {
+    const p = await ready();
+    if (!p) return;
+    await p.query(
+      `UPDATE teacher_pins SET pin_length = $2
+       WHERE staff_id = $1 AND pin_length IS NULL`,
+      [staffId, length],
+    );
+  } catch (err) {
+    logDbError("teacher-pin-write", err);
+  }
+}
+
+/** The digit counts of every enrolled PIN, keyed by staff id, for the
+ *  PIN pad's auto-submit (T238); null when the database is absent or
+ *  failed. Never the hash or the lookup value. */
+export async function teacherPinLengths(): Promise<
+  Map<string, number | null> | null
+> {
+  try {
+    const p = await ready();
+    if (!p) return null;
+    const res = await p.query(`SELECT staff_id, pin_length FROM teacher_pins`);
+    const out = new Map<string, number | null>();
+    for (const r of res.rows) {
+      const n = Number(r.pin_length);
+      out.set(
+        String(r.staff_id),
+        r.pin_length !== null && Number.isInteger(n) && n > 0 ? n : null,
+      );
+    }
+    return out;
+  } catch (err) {
+    logDbError("teacher-pin-read", err);
+    return null;
   }
 }
 

@@ -11,13 +11,14 @@ import type { CompPurpose } from "@/lib/auth";
  * "Waiting for the customer to approve".
  *
  * Pete, answering D1: "Teacher override, they must enter their PIN". So
- * this is T48's authorization and nothing new: one step, the signed-in
- * teacher's own PIN, checked by /api/teacher/verify with purpose
- * "approve", and the one-shot token that comes back is what the sale
- * hands to /api/checkout. The route verifies the purpose and that the
- * token names the teacher whose session is behind the tap (the T94
- * rule), spends it once, and files the override on the client with their
- * name (T45/T62). No reason is asked for: the design's sentence is fixed
+ * this is T48's authorization and nothing new: one step, a teacher's
+ * own PIN (any enrolled teacher's, whoever is signed in on this iPad,
+ * T238), checked by /api/teacher/verify with purpose "approve", and the
+ * one-shot token that comes back is what the sale hands to
+ * /api/checkout. The route verifies the purpose and that the token was
+ * typed under the session behind the tap, spends it once, and files the
+ * override on the client with the name of the teacher whose PIN it was
+ * (T45/T62). No reason is asked for: the design's sentence is fixed
  * ("customer screen not used"), and a teacher standing in front of
  * somebody whose screen just died should be asked for as little as the
  * record allows.
@@ -121,7 +122,9 @@ export default function ApprovalDialog(props: {
         setNow(Date.now());
       } else if (res.status === 401) {
         setMsg(
-          typeof body?.error === "string" ? body.error : "That is not your PIN.",
+          typeof body?.error === "string"
+            ? body.error
+            : "That PIN does not match any teacher.",
         );
         setShake((g) => g + 1);
       } else {

@@ -77,12 +77,15 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
-  /* T48/T94 review: the token's own purpose, and this teacher's. A PIN
-   * typed to discount a sale does not authorize this, and a token
-   * carried across a sign-out names somebody who is not behind the tap.
-   * Checked before any Mindbody call, and NOT spent (see above). */
-  const teacher = verifyCompToken(ask.token, OVERRIDE_PURPOSE);
-  if (teacher === null || teacher.id !== session.staffId) {
+  /* T48/T94 review: the token's own purpose, and typed under this
+   * session. A PIN typed to discount a sale does not authorize this,
+   * and a token carried across a sign-out was typed for somebody else's
+   * tap. T238: the PIN may be any teacher's; the attempt below still
+   * runs under the SIGNED-IN teacher's Mindbody token, the only one
+   * this iPad holds. Checked before any Mindbody call, and NOT spent
+   * (see above). */
+  const teacher = verifyCompToken(ask.token, OVERRIDE_PURPOSE, session.staffId);
+  if (teacher === null) {
     return NextResponse.json(
       { error: "Enter your PIN to override this pass.", reason: "teacher" },
       { status: 401 },

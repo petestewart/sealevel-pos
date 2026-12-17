@@ -1,10 +1,16 @@
-import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import {
+  createHmac,
+  randomBytes,
+  scrypt,
+  scryptSync,
+  timingSafeEqual,
+} from "node:crypto";
 
 import {
-  findTeacherPin,
-  findTeacherPinByStaff,
+  listTeacherPinHashes,
+  recordTeacherPinLength,
   teacherPinExists,
-  teacherPinInfo,
+  teacherPinLengths,
   upsertTeacherPin,
   type TeacherPinWrite,
 } from "./db";
@@ -20,6 +26,8 @@ import type { TeacherIdentity } from "./auth";
  * need to store them in our own db. even with phone #'s it's not
  * impossible that 2 people could have the same last 4 digits." So a PIN
  * is chosen by the teacher, 4 to 6 digits, stored by us, and unique.
+ * (Not unique since migration 11, and since T238 a PIN names whoever it
+ * belongs to, whoever is signed in: see verifyTeacherPin.)
  *
  * Storage (db.ts, migration 5): two values per row and never the PIN.
  * `pin_hash` is scrypt with a random per-row salt, the value a match is
@@ -113,21 +121,44 @@ function envPins(): Map<string, string> | null {
 
 export type PinCheck =
   | { ok: true; teacher: TeacherIdentity }
-  | { ok: false; reason: "wrong" | "nopin" | "unavailable" };
+  | { ok: false; reason: "wrong" | "nopin" | "shared" | "unavailable" };
 
 /**
- * Whether this PIN is the signed-in teacher's own. The database first;
- * with none, the env fallback; with neither, `unavailable`, which the
- * verify route reports as such rather than as a wrong PIN. `nopin` is a
- * teacher who has not set one yet (the route sends them to set it up);
- * `wrong` is one answer for every miss, and the scrypt check runs even
- * when there is no row, so a miss and a hit cost the same. PINs are not
- * unique (Pete: "there's no reason to force PINs to be unique"): the
- * gate confirms the teacher the session already names.
+ * Whose PIN this is (T238, Pete: "Any user's PIN should work and
+ * identify who they are ... The current user's PIN works but others
+ * don't seem to"). Between migration 11 and T238 this only ever compared
+ * the digits with the SIGNED-IN teacher's own row, so a second teacher
+ * stepping up to a colleague's iPad was told "That is not your PIN"
+ * about a PIN that was theirs. Now ANY enrolled teacher's PIN is
+ * accepted, and the teacher it answers with is the PIN's OWNER, who is
+ * who every record of the authorization names.
+ *
+ * `signedIn` is the teacher the session names, and it settles the one
+ * question the digits cannot: PINs need not be unique (migration 11,
+ * Pete: "there's no reason to force PINs to be unique"), so
+ *
+ *   - the signed-in teacher's own PIN always means the signed-in
+ *     teacher, checked first and at the cost of one scrypt, which is
+ *     every PIN entry before T238 and still most of them;
+ *   - otherwise the digits are checked against every other row, and
+ *     exactly one match is that teacher;
+ *   - digits two or more OTHER teachers share cannot say which of them
+ *     is at the counter, and a record must never guess a name, so that
+ *     is `shared`, refused in words.
+ *
+ * The database first; with none, the env fallback; with neither,
+ * `unavailable`, which the verify route reports as such rather than as a
+ * wrong PIN. `nopin` is a signed-in teacher who has not set one yet and
+ * typed nobody else's (the route sends them to set it up); `wrong` is
+ * one answer for every other miss. The rows are matched by their scrypt
+ * hash and never by `pin_lookup`: that column's key moves with
+ * POS_SESSION_SECRET, and a lookup written under an older key would
+ * make a colleague's good PIN read as wrong, with nothing on screen to
+ * say why.
  */
 export async function verifyTeacherPin(
   pin: string,
-  teacher: TeacherIdentity,
+  signedIn: TeacherIdentity,
 ): Promise<PinCheck> {
   /* T89 review: envPins() below refuses the plaintext POS_TEACHER_PINS
    * list when the target is prod, and nothing else on the comp gate's
@@ -136,30 +167,84 @@ export async function verifyTeacherPin(
    * read the environment and would have let a dev PIN through against
    * the real studio. */
   await ensureTarget();
-  const found = await findTeacherPinByStaff(String(teacher.id));
+  const self = String(signedIn.id);
+  const found = await listTeacherPinHashes();
   if (found.available) {
-    const row = found.row;
+    const own = found.rows.find((r) => r.staffId === self) ?? null;
     /* One scrypt either way. */
-    const matched = pinMatchesHash(pin, row?.pinHash ?? DUMMY_HASH);
-    if (row === null) return { ok: false, reason: "nopin" };
-    if (!matched) return { ok: false, reason: "wrong" };
-    return { ok: true, teacher };
+    const ownMatched = pinMatchesHash(pin, own?.pinHash ?? DUMMY_HASH);
+    if (own !== null && ownMatched) {
+      if (own.pinLength === null) {
+        await recordTeacherPinLength(own.staffId, pin.length);
+      }
+      return { ok: true, teacher: signedIn };
+    }
+    /* Everybody else's, all of them and no early exit: two matches is
+     * its own answer, and the time this takes must not say whose row
+     * matched. Off the event loop, since it is a scrypt per teacher. */
+    const others = found.rows.filter(
+      (r) => r.staffId !== self && /^\d{1,12}$/.test(r.staffId),
+    );
+    const matched = await Promise.all(
+      others.map((r) => pinMatchesHashAsync(pin, r.pinHash)),
+    );
+    const hits = others.filter((_, i) => matched[i] === true);
+    if (hits.length > 1) return { ok: false, reason: "shared" };
+    const hit = hits[0];
+    if (hit === undefined) {
+      return { ok: false, reason: own === null ? "nopin" : "wrong" };
+    }
+    if (hit.pinLength === null) {
+      await recordTeacherPinLength(hit.staffId, pin.length);
+    }
+    return { ok: true, teacher: { id: Number(hit.staffId), name: hit.name } };
   }
   const env = envPins();
   if (env === null) return { ok: false, reason: "unavailable" };
   /* Constant-time over the whole list, no early exit: the time this
-   * takes must not say whether the PIN is in it. */
-  let hit = false;
+   * takes must not say whether the PIN is in it. The list is keyed by
+   * PIN and already drops one listed for two ids, so a hit names one
+   * teacher. */
+  let hit: string | null = null;
   let any = false;
   for (const [candidate, staffId] of env) {
-    if (staffId === String(teacher.id)) {
-      any = true;
-      if (safeEqualStr(candidate, pin)) hit = true;
-    }
+    if (staffId === self) any = true;
+    if (safeEqualStr(candidate, pin)) hit = staffId;
   }
-  if (!any) return { ok: false, reason: "nopin" };
-  if (!hit) return { ok: false, reason: "wrong" };
-  return { ok: true, teacher };
+  if (hit === null) return { ok: false, reason: any ? "wrong" : "nopin" };
+  if (hit === self) return { ok: true, teacher: signedIn };
+  /* Somebody else's. The dev list holds ids and no names, so the name
+   * is Mindbody's; a staff list that will not answer still leaves the
+   * id, which is what the record keys on. */
+  let name = `Staff ${hit}`;
+  try {
+    const teachers = await listTeachers();
+    name = teachers.find((t) => String(t.id) === hit)?.name ?? name;
+  } catch {
+    /* The id stands. */
+  }
+  return { ok: true, teacher: { id: Number(hit), name } };
+}
+
+/** pinMatchesHash without blocking: the check against every OTHER
+ *  teacher's row is a scrypt apiece, and a counter with a queue has
+ *  other requests in flight. Never rejects; a malformed row is a miss. */
+function pinMatchesHashAsync(pin: string, stored: string): Promise<boolean> {
+  const parts = stored.split("$");
+  if (parts.length !== 3 || parts[0] !== "s1" || !parts[1] || !parts[2]) {
+    return Promise.resolve(false);
+  }
+  const salt = Buffer.from(parts[1], "hex");
+  const expected = Buffer.from(parts[2], "hex");
+  return new Promise((resolve) => {
+    scrypt(pin, salt, expected.length, (err, actual) => {
+      resolve(
+        !err &&
+          actual.length === expected.length &&
+          timingSafeEqual(actual, expected),
+      );
+    });
+  });
 }
 
 /** A real hash of a PIN nobody can type (seven digits), so a miss costs
@@ -206,12 +291,28 @@ export async function setTeacherPin(
   });
 }
 
-/** How many digits the teacher's PIN has, when it was recorded (PINs
- *  set before the length was stored read null); null too without a
- *  database. The discount dialog submits itself at that count. */
+/**
+ * The digit count the PIN pad may submit itself at, for the teacher who
+ * is signed in (Pete: "I should not have to click Done"); null keeps the
+ * Done key. It is the signed-in teacher's own PIN length, as before,
+ * but since T238 only while no enrolled PIN could be LONGER: any
+ * teacher's PIN is accepted on this iPad, and a pad that submits at four
+ * digits would send the first four of a colleague's six as a miss, which
+ * is "my PIN does not work here" by another road. A shorter PIN is typed
+ * and finished with Done. A PIN whose length was never recorded (set
+ * before migration 10) counts as possibly longer; verifyTeacherPin
+ * records it the next time that PIN matches. Null too without a
+ * database.
+ */
 export async function teacherPinLength(
   staffId: number | string,
 ): Promise<number | null> {
-  const info = await teacherPinInfo(String(staffId));
-  return info && info.exists ? info.length : null;
+  const lengths = await teacherPinLengths();
+  if (lengths === null) return null;
+  const own = lengths.get(String(staffId)) ?? null;
+  if (own === null) return null;
+  for (const n of lengths.values()) {
+    if (n === null || n > own) return null;
+  }
+  return own;
 }

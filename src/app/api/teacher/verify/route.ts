@@ -14,7 +14,10 @@ export const dynamic = "force-dynamic";
 
 /**
  * The comp gate's question (T48): takes {pin}, 4 to 6 digits, and answers
- * whose it is, plus a one-shot comp token for /api/checkout to check. The
+ * whose it is, plus a one-shot comp token for /api/checkout to check.
+ * ANY enrolled teacher's PIN is accepted, whoever is signed in on this
+ * iPad, and the answer and the token name the PIN's OWNER (T238, Pete:
+ * "Any user's PIN should work and identify who they are"). The
  * dialog asks this on EVERY comp, regardless of POS_PIN (Pete: "comp just
  * let me right through without entering a PIN ... that's exactly what we
  * don't want"). Behind the device session, rate-limited on its own
@@ -29,9 +32,10 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request) {
   const denied = requireSession(request);
   if (denied) return denied;
-  /* The PIN confirms the SIGNED-IN teacher (PINs are not unique since
-   * migration 11), so a discount with nobody signed in is refused here
-   * as every write is: 401 reason staff, and the gate comes back. */
+  /* A signed-in teacher is still required, as for every write (401
+   * reason staff, and the gate comes back): the write the PIN authorizes
+   * runs under THEIR Mindbody token, and the token minted here is good
+   * only under their session. Whose PIN it is, is the PIN's to say. */
   const actor = await requireActor(request);
   if (actor.denied) return actor.denied;
 
@@ -58,10 +62,10 @@ export async function POST(request: Request) {
    * discount is the default because it is what every caller before T94
    * asked for; an overdraft says so, and /api/checkout will not take
    * one for the other. T112 adds "override", which authorizes either
-   * asking Mindbody for a refused pass again under this teacher's own
-   * token or selling the configured substitute in its place. T203 adds
+   * asking Mindbody for a refused pass again under the signed-in
+   * teacher's own token or selling the configured substitute in its place. T203 adds
    * "approve", which authorizes charging a sale the customer screen did
-   * not approve, and is filed on the client with this teacher's name.
+   * not approve, and is filed on the client with the PIN owner's name.
    * T205 adds "contract" (a membership sold with no customer signature)
    * and T211 "waiver" (a write that goes past the waiver gate). */
   if (purposeRaw !== undefined && !isCompPurpose(purposeRaw)) {
@@ -107,17 +111,38 @@ export async function POST(request: Request) {
         { status: 503 },
       );
     }
+    if (check.reason === "shared") {
+      /* Digits two other teachers both chose (PINs need not be unique)
+       * cannot say which of them is here, and a record must not guess.
+       * Counted by the claim above, like any miss. */
+      return NextResponse.json(
+        {
+          error:
+            "More than one teacher uses that PIN, so it cannot say who " +
+            "you are. Sign in as yourself, or change your PIN.",
+          reason: "teacher",
+        },
+        { status: 401 },
+      );
+    }
     /* Counted by the claim above. */
     return NextResponse.json(
-      { error: "That is not your PIN.", reason: "teacher" },
+      { error: "That PIN does not match any teacher.", reason: "teacher" },
       { status: 401 },
     );
   }
 
   recordVerifySuccess();
+  if (check.teacher.id !== actor.session.staffId) {
+    console.log(
+      `[teacher-pin] purpose=${purpose} authorized by ` +
+        `teacher=${check.teacher.id}, signed in as ` +
+        `staff=${actor.session.staffId}`,
+    );
+  }
   return NextResponse.json({
     ok: true,
     teacher: check.teacher,
-    token: issueCompToken(check.teacher, purpose),
+    token: issueCompToken(check.teacher, purpose, actor.session.staffId),
   });
 }

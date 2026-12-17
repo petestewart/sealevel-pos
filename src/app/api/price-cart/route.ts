@@ -71,8 +71,8 @@ export const dynamic = "force-dynamic";
  * cart that got priced.
  *
  * T112: an optional `override`, the same envelope /api/checkout takes and
- * verified the same way (purpose "override", this teacher's own id, never
- * spent here). It does exactly two things and may never do more:
+ * verified the same way (purpose "override", typed under this session,
+ * never spent here). It does exactly two things and may never do more:
  *
  *  - "attempt": the Test call runs under the TEACHER'S token instead of
  *    the service account, so a pass the studio account refuses but the
@@ -125,12 +125,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: asked }, { status: 400 });
     }
     /* An override names a teacher, so pricing one needs the sign-in that
-     * every write needs (T50): the token below can only have been minted
-     * for the teacher this session names. */
+     * every write needs (T50): the token below is good only under the
+     * session it was typed under, whoever's PIN it was (T238). */
     const staff = await requireActor(request);
     if (staff.denied) return staff.denied;
-    const teacher = verifyCompToken(asked.token, OVERRIDE_PURPOSE);
-    if (teacher === null || teacher.id !== staff.session.staffId) {
+    const teacher = verifyCompToken(
+      asked.token,
+      OVERRIDE_PURPOSE,
+      staff.session.staffId,
+    );
+    if (teacher === null) {
       return NextResponse.json(
         { error: "Enter your PIN to override this pass.", reason: "teacher" },
         { status: 401 },

@@ -117,7 +117,8 @@ export function approvalOverrideLine(
  * "required but with override option". So a membership sold at this
  * counter carries EITHER the student's own signature, captured on the
  * customer screen and sent to Mindbody as `ClientSignature`, OR the
- * signed-in teacher's own PIN, filed on the client with their name.
+ * PIN of any enrolled teacher (T238), filed on the client with the name
+ * of the teacher whose PIN it was.
  *
  * It reads and behaves exactly like `customer_confirms_sale` above --
  * `app_settings`, admin-edited through PUT /api/admin/contract-signature,

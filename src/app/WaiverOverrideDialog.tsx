@@ -18,9 +18,10 @@ import {
  * and must give a reason. make sure this is doable if there is an error,
  * that would probably be the main reason to do so."
  *
- * So this is T48's authorization and nothing new: the signed-in
- * teacher's own PIN, checked by /api/teacher/verify with the purpose
- * "waiver", plus a REQUIRED reason in their own words. The one-shot
+ * So this is T48's authorization and nothing new: a teacher's own PIN
+ * (any enrolled teacher's, whoever is signed in on this iPad, T238; the
+ * record names the PIN's owner), checked by /api/teacher/verify with
+ * the purpose "waiver", plus a REQUIRED reason in their own words. The one-shot
  * token that comes back is what the write route verifies, spends and
  * files on the client with the reason beside it.
  *
@@ -127,7 +128,9 @@ export default function WaiverOverrideDialog(props: {
         setNow(Date.now());
       } else if (res.status === 401) {
         setMsg(
-          typeof body?.error === "string" ? body.error : "That is not your PIN.",
+          typeof body?.error === "string"
+            ? body.error
+            : "That PIN does not match any teacher.",
         );
         setShake((g) => g + 1);
       } else {

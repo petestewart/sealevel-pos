@@ -52,7 +52,9 @@ export async function GET(request: Request) {
     notice: session ? null : targetSwitchNotice(),
     hasPin: session ? await hasTeacherPin(session.staffId) : null,
     /* The PIN's digit count, so the discount dialog can submit on the
-     * last digit; null when unknown. Never the digits. */
+     * last digit; null when unknown, or while another teacher's PIN
+     * could be longer (T238: theirs is accepted here too). Never the
+     * digits. */
     pinLength: session ? await teacherPinLength(session.staffId) : null,
   });
 }

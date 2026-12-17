@@ -267,16 +267,15 @@ export async function POST(request: Request) {
     const overrideAsk: unknown = payload?.signatureOverride;
     if (overrideAsk !== undefined && overrideAsk !== null) {
       const token = (overrideAsk as { token?: unknown })?.token;
-      /* T94 review's rule: the token's own PURPOSE and this teacher's
-       * own id. A PIN typed to approve a sale, to discount one or to
-       * override a pass does not sell a membership unsigned. */
+      /* T94 review's rule: the token's own PURPOSE, and typed under
+       * this session. A PIN typed to approve a sale, to discount one or
+       * to override a pass does not sell a membership unsigned. T238:
+       * the PIN may be any teacher's, and `overrideTeacher` is its
+       * owner, who the Notes line and the receipt name. */
       overrideTeacher =
         typeof token === "string"
-          ? verifyCompToken(token, CONTRACT_PURPOSE)
+          ? verifyCompToken(token, CONTRACT_PURPOSE, session.staffId)
           : null;
-      if (overrideTeacher !== null && overrideTeacher.id !== session.staffId) {
-        overrideTeacher = null;
-      }
       if (overrideTeacher === null || !spendCompToken(token as string)) {
         return NextResponse.json(
           {
@@ -440,7 +439,7 @@ export async function POST(request: Request) {
       `[contract-signature] ${saleOutcome} client=${clientId} ` +
         `contract=${contractId} start=${startDate ?? "today"} ` +
         `signature=${signature === null ? "none" : signature.sha256.slice(0, 12)} ` +
-        `${teacherLogTag(overrideTeacher)} receipt=${landed ? "row" : "log-only"}`,
+        `${teacherLogTag(overrideTeacher, session.staffId)} receipt=${landed ? "row" : "log-only"}`,
     );
   };
 
