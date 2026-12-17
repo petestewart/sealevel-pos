@@ -623,12 +623,30 @@ cancellable, so Cancel during it puts no ticket up. "Check in free
 (comp)" is not a charge and presents nothing. A THIRD charge path added
 later belongs in that hook on the day it is written, not after a drive.
 
-**A student can sign themselves up** (T204, Phase 2.5 item 5). The idle
-screen's "New here? Sign up" calls `POST /api/display/start`, the one
-route the DISPLAY may put a scene up with: a `register` request with
-`initiator: "display"`, no staff id, a payload the SERVER builds (the
-required-field list, cached, and the waiver text) and the waiver's
-sha256 on the private half. The student types their four fields, ticks
+**A student signs themselves up, and a TEACHER starts it** (T204, Phase
+2.5 item 5; the start moved in T240, Pete: "The customer screen should
+not have the 'New here?' etc ability for the customer to start signing
+up for an account. The teacher should start that process when needed.").
+The idle screen starts NOTHING: its "New here? Sign up" and
+`POST /api/display/start` are gone, so a browser holding only the
+`pos_display` cookie can put no scene up at all. The teacher's one 64px
+control, "Sign up on customer screen", is in two places and no more: the
+header's display row, and walk-in search's "Nobody found" beside "New
+client". Both are one piece, `src/app/useSignupStart.ts`, which posts
+`/api/display/present` with `{kind: "register"}` and nothing else: the
+SERVER builds the payload (the required-field list, cached, and the
+waiver text), keeps the waiver's sha256 on the private half and records
+the teacher's staff id. While it is up the header reads "Sign-up is on
+the customer screen" beside "Cancel sign-up" (the server's picture,
+`signupOnScreen` on `/api/admin/display`, so it survives a reload), and
+the cancel names the request id, so a late tap cannot take down whatever
+came next. No screen paired, or one not answering, is said in words and
+nothing else happens; a screen showing something else offers Take over.
+**A sign-up is told apart by its KIND, `register`, never by
+`initiator`** (`isSignup` in `src/lib/display.ts`), which is what keeps
+the tray, automatic and review, the two clocks and Take over working for
+a teacher-started one; `initiator: "display"` survives only on rows
+written before T240. The student types their four fields, ticks
 or unticks the two opt-in boxes (both ticked by default, D4) and signs
 the same waiver scene T202 built, and the whole of it is ONE result:
 form, consent, signature. It has two clocks: the result waits **four

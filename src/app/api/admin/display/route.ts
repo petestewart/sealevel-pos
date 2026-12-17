@@ -29,6 +29,10 @@ export async function GET(request: Request) {
     lastSeenAt: state.lastSeenAt,
     connected: state.connected,
     busy: state.busy,
+    /* T240: whether a sign-up a teacher started is on the customer
+     * screen right now, by its request id. The header reads this, and
+     * its Cancel names the id so it can only take down that sign-up. */
+    signupOnScreen: state.signupOnScreen,
     storage: state.storage,
     /* Whether a pairing survives a restart at all: with no database (or
      * no POS_SESSION_SECRET) it does not, and the display says the same

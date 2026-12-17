@@ -5,7 +5,10 @@ import { requireSession } from "@/lib/auth";
 import {
   PAYLOAD_LIMIT_BYTES,
   SUMMARY_TTL_MS,
+  displayConnected,
+  ensureDisplayLoaded,
   isDisplayRequestKind,
+  pairedDisplay,
   presentRequest,
   readJsonObject,
 } from "@/lib/display";
@@ -13,8 +16,9 @@ import { cartSha256 } from "@/lib/cartsha";
 import { readTicketPayload } from "@/lib/displayticket";
 import { readContractPayload } from "@/lib/displaycontract";
 import { buildContractScene } from "@/lib/contractscene";
+import { readSignupPayload } from "@/lib/displaysignup";
 import { readWaiverPayload } from "@/lib/displaywaiver";
-import { readClientFirstName } from "@/lib/clients";
+import { cachedRequiredClientFields, readClientFirstName } from "@/lib/clients";
 import { getWaiver } from "@/lib/waiver";
 
 export const dynamic = "force-dynamic";
@@ -33,14 +37,22 @@ export const dynamic = "force-dynamic";
  * server-side handoff between two browsers; the writes stay in the
  * routes that already have them.
  *
- * It does READ Mindbody, for two of the five scenes and only to build
- * what the student is shown: the waiver's text (T202, GET
+ * It does READ Mindbody, for three of the five scenes and only to
+ * build what the student is shown: the waiver's text (T202, GET
  * /site/liabilitywaiver through the same cache /api/waiver reads), and,
  * since T205, a contract's name, terms and price -- GET /sale/contracts,
  * GET /client/clients for the stored card, and the SAME `Test: true`
  * POST /sale/purchasecontract rehearsal the teacher's own dialog runs
  * (src/lib/contractscene.ts). A rehearsal commits nothing; the design's
- * rule that the display never writes is intact.
+ * rule that the display never writes is intact. Since T240 the sign-up
+ * is the third: the waiver text again, and the site's cached
+ * required-field list.
+ *
+ * T240: THIS IS THE ONLY DOOR A SIGN-UP GOES UP THROUGH. The customer
+ * screen's own "New here? Sign up" and the /api/display/start route
+ * behind it are gone (Pete: "The teacher should start that process when
+ * needed"), so a browser holding only the `pos_display` cookie can put
+ * no scene up at all: it can answer one, and that is everything.
  */
 export async function POST(request: Request) {
   const denied = requireSession(request);
@@ -159,6 +171,69 @@ export async function POST(request: Request) {
     privateHalf = { clientId, textSha256: waiver.sha256 };
   }
 
+  /* T240: a SIGN-UP's payload is built here, and NOTHING the browser
+   * sent is forwarded: `{kind: "register"}` is the whole ask. It is
+   * built exactly as the display-started one was (T204), from the two
+   * reads that route made, both on the service account, both cached,
+   * neither about anybody: the studio's waiver text and Mindbody's
+   * required-field list. The waiver's sha256 stays on the SERVER-side
+   * half, so the create that finalises the sign-up can refuse a
+   * signature for wording the studio has since changed. */
+  if (input.kind === "register") {
+    /* Asked FIRST, before either read: a counter with no screen paired
+     * (or one that is asleep) is told exactly that, in the hub's own
+     * words, and never "the waiver could not be fetched" about a
+     * sign-up that had nowhere to go anyway. `presentRequest` below
+     * still decides; this only orders the sentences. */
+    await ensureDisplayLoaded();
+    if (pairedDisplay() === null) {
+      return NextResponse.json(
+        {
+          error: "No customer display is paired. Pair one in Settings first.",
+          reason: "unpaired",
+        },
+        { status: 409 },
+      );
+    }
+    if (!displayConnected()) {
+      return NextResponse.json(
+        {
+          error:
+            "The customer display is paired but not connected. Check the iPad " +
+            "is awake and on this page.",
+          reason: "disconnected",
+        },
+        { status: 409 },
+      );
+    }
+    let waiver: { text: string; sha256: string };
+    try {
+      waiver = await getWaiver();
+    } catch (err) {
+      /* No waiver text, no sign-up: the waiver is PART of signing up
+       * here, and a student must never be asked to agree to a blank
+       * screen. The teacher's own New client form is still there. */
+      return NextResponse.json(
+        {
+          error: `The waiver text could not be fetched (${err instanceof Error ? err.message : String(err)}).`,
+        },
+        { status: 502 },
+      );
+    }
+    const built = readSignupPayload({
+      requiredFields: await cachedRequiredClientFields(),
+      waiverText: waiver.text,
+    });
+    if (!built.ok) {
+      return NextResponse.json(
+        { error: `payload: ${built.error}` },
+        { status: 502 },
+      );
+    }
+    scene = built.value as unknown as Record<string, unknown>;
+    privateHalf = { textSha256: waiver.sha256 };
+  }
+
   /* T205: a CONTRACT's payload is built here too, and for the same
    * reasons as the waiver's, with one more: the figure under the terms
    * has to be the server's own rehearsal rather than a number the
@@ -246,7 +321,9 @@ export async function POST(request: Request) {
        * from the browser does not get to overwrite it. */
       ...(clientFirstName === null ||
       input.kind === "waiver" ||
-      input.kind === "contract"
+      input.kind === "contract" ||
+      /* T240: a sign-up is about somebody who has no name here yet. */
+      input.kind === "register"
         ? {}
         : { clientFirstName }),
     },
@@ -265,7 +342,7 @@ export async function POST(request: Request) {
         error: presented.error,
         reason: presented.reason,
         /* T204: a busy screen says WHAT is on it when it is a student's
-         * own sign-up, because that is the one case the teacher's screen
+         * sign-up, because that is the one case the teacher's screen
          * words differently and offers Take over for. */
         ...(presented.holdingSignup === true ? { holdingSignup: true } : {}),
       },

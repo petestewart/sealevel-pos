@@ -217,7 +217,6 @@ export async function POST(request: Request) {
       if (
         held === null ||
         held.kind !== "register" ||
-        held.initiator !== "display" ||
         held.status !== "completed" ||
         held.consumedAt !== null ||
         Date.now() >= held.expiresAt
@@ -456,7 +455,6 @@ async function useExisting(payload: any, session: StaffSession | null) {
     if (
       held === null ||
       held.kind !== "register" ||
-      held.initiator !== "display" ||
       held.status !== "completed" ||
       held.consumedAt !== null ||
       Date.now() >= held.expiresAt

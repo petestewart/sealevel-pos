@@ -8324,13 +8324,73 @@ textarea.reason-note-field:disabled::placeholder {
 .display-mark-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   margin: 0;
   padding: 6px 20px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
   font-size: 16px;
   color: var(--muted);
+}
+
+/* T240: the row is a line and a control now. The line takes the room,
+ * the control sits at the far end, and on a narrow screen it wraps
+ * under the line rather than squeezing it. */
+.display-mark-text {
+  flex: 1 1 240px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+}
+
+/* The one control that puts a sign-up on the customer screen, and the
+ * one that takes it back. T202's waiver button, at its own width: the
+ * same weight of choice, 64px tall, quiet until it is wanted. */
+.display-signup-button {
+  flex: 0 0 auto;
+  min-height: 64px;
+  padding: 0 20px;
+  border: 2px solid var(--rule);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 700;
+  font-family: inherit;
+}
+
+.display-signup-button:disabled {
+  opacity: 0.45;
+}
+
+/* A sign-up is on the screen: a count-like state, so the --gold role,
+ * and the line reads at full strength because it is news. */
+.display-mark-row.signup-up {
+  color: var(--ink);
+}
+
+.display-mark-row.signup-up .display-dot {
+  background: var(--gold);
+}
+
+/* What the last tap (or the student) did, under the line. */
+.display-mark-note {
+  flex: 1 0 100%;
+  margin: 0;
+  padding: 0 0 6px;
+  font-size: 16px;
+  color: var(--ink);
+}
+
+/* The same sentence in walk-in search, above "New client" and its
+ * neighbour, when the header is behind the modal. */
+.search-body > .signup-start-note {
+  margin: 12px 20px;
+  font-size: 16px;
+  color: var(--ink);
 }
 
 .display-dot {
@@ -8534,24 +8594,7 @@ textarea.reason-note-field:disabled::placeholder {
   overflow-y: auto;
 }
 
-/* --- T204: the self-serve sign-up ------------------------------------ */
-
-/* The one thing a student may start themselves, on the idle screen. */
-.display-start {
-  min-height: 64px;
-  padding: 0 28px;
-  border: 2px solid var(--accent);
-  border-radius: 0;
-  background: var(--accent);
-  color: var(--accent-ink);
-  font-size: 22px;
-  font-weight: 700;
-  font-family: inherit;
-}
-
-.display-start:disabled {
-  opacity: 0.45;
-}
+/* --- T204: the sign-up on the customer screen ------------------------ */
 
 /* Step 1: four fields and two boxes, at a size a student reads while
  * standing up, with the OS keyboard in front of them (T98's viewport

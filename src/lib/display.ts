@@ -10,7 +10,7 @@ import {
   findLiveDisplayRequest,
   insertDisplayRequest,
   latestDisplay,
-  listSelfServeSignups,
+  listSignups,
   storageMode,
   sweepDisplayRequests,
   touchDisplay,
@@ -68,8 +68,11 @@ export function isDisplayRequestKind(v: unknown): v is DisplayRequestKind {
   return typeof v === "string" && (KINDS as readonly string[]).includes(v);
 }
 
-/** Who put the scene up. `display` is the self-serve sign-up (item 5);
- *  nothing produces it yet. */
+/** Who put the scene up. Since T240 that is always a teacher: the
+ *  student can no longer start a sign-up from the idle screen, so
+ *  NOTHING produces `display` any more. It stays in the type because
+ *  rows written before T240 carry it, and a sign-up waiting in the tray
+ *  across that deploy must still be creatable. */
 export type DisplayInitiator = "teacher" | "display";
 
 export type DisplayRequestStatus =
@@ -133,7 +136,7 @@ export const REQUEST_TTL_MS = 30 * 60 * 1000;
  *  teacher whose tab is closed (or asleep, or reloaded) must not be able
  *  to leave one student's ticket in front of the next one. */
 export const SUMMARY_TTL_MS = 8 * 1000;
-/** T204: a self-serve sign-up the teacher has not created yet. The
+/** T204: a finished sign-up the teacher has not created yet. The
  *  design's number: four hours, after which an unconsumed result is
  *  deleted with everything in it (the student did not come back). It is
  *  longer than every other request because it is the only one a teacher
@@ -247,7 +250,7 @@ interface HubState {
    *  and released synchronously, so there is no await between the
    *  check and the mark. */
   finalising: Set<string>;
-  /** T204: completed self-serve sign-ups this process knows about, by
+  /** T204: completed sign-ups this process knows about, by
    *  request id. `current` holds ONE scene and a later scene replaces
    *  it, so the tray needs its own place to keep a result that is
    *  waiting for a teacher; the table is read beside it when there is
@@ -739,10 +742,17 @@ export async function unpairDisplay(): Promise<boolean> {
 
 /* --- Requests -------------------------------------------------------- */
 
-/** T204: whether a request is a student's own sign-up, which is what
- *  makes the screen's busy answer word itself differently. */
-export function isSelfServeSignup(r: DisplayRequest | null): boolean {
-  return r !== null && r.kind === "register" && r.initiator === "display";
+/** T204: whether a request is a student's sign-up, which is what makes
+ *  the screen's busy answer word itself differently, arms the abandon
+ *  clock and puts a finished one in the tray.
+ *
+ *  T240: decided by the KIND alone. It used to need `initiator:
+ *  "display"` as well, when the student started it from the idle
+ *  screen; a teacher starts it now, and /api/display/present builds
+ *  every `register` payload itself, so there is no other sort of
+ *  register request left to tell it apart from. */
+export function isSignup(r: DisplayRequest | null): boolean {
+  return r !== null && r.kind === "register";
 }
 
 function clearAbandonTimer(): void {
@@ -841,10 +851,10 @@ export async function presentRequest(input: {
       status: number;
       error: string;
       reason: "unpaired" | "disconnected" | "busy";
-      /** T204: true when what holds the screen is a student's own
-       *  self-serve sign-up, which is the one case the teacher's screen
-       *  words differently ("Someone is signing up on the customer
-       *  screen") and offers Take over for. */
+      /** T204: true when what holds the screen is a student's sign-up,
+       *  which is the one case the teacher's screen words differently
+       *  ("Someone is signing up on the customer screen") and offers
+       *  Take over for. */
       holdingSignup?: boolean;
     }
 > {
@@ -914,7 +924,7 @@ export async function presentRequest(input: {
       emit("display", scene.event, scene.data);
       return { ok: true, request: held, replaced: true };
     }
-    const signupHolds = isSelfServeSignup(held);
+    const signupHolds = isSignup(held);
     return {
       ok: false,
       status: 409,
@@ -939,10 +949,18 @@ export async function presentRequest(input: {
     createdAt: now,
     completedAt: null,
     consumedAt: null,
-    expiresAt: now + (input.ttlMs ?? REQUEST_TTL_MS),
+    /* T240: a sign-up keeps its own two clocks now that a teacher puts
+     * it up through here. The RESULT waits four hours for a teacher
+     * (not the 30 minutes of every other scene), and the SCENE ends
+     * after two minutes with no touch, which is the abandon clock armed
+     * below. */
+    expiresAt:
+      now +
+      (input.ttlMs ?? (input.kind === "register" ? signupTtlMs() : REQUEST_TTL_MS)),
   };
   state.current = request;
   armExpiry(request, now);
+  if (isSignup(request)) armAbandon(now);
   void boundedDb(
     insertDisplayRequest({
       id: request.id,
@@ -970,6 +988,15 @@ export async function presentRequest(input: {
   void boundedDb(sweepDisplayRequests(new Date(now)), TABLE_WAIT_MS, false);
   const scene = sceneFor(request);
   emit("display", scene.event, scene.data);
+  if (isSignup(request)) {
+    /* T240: the teacher's own stream hears that a sign-up went up, so
+     * the header says so on EVERY iPad at the counter and not only on
+     * the one that was tapped. */
+    emit("teacher", "presented", { requestId: request.id, kind: request.kind });
+    console.log(
+      `[display] sign-up ${request.id} put on the customer screen by staff ${request.requestedByStaffId ?? "?"}`,
+    );
+  }
   return { ok: true, request, replaced: false };
 }
 
@@ -985,11 +1012,27 @@ export async function presentRequest(input: {
  */
 export async function cancelRequest(
   now = Date.now(),
-  opts: { takenOver?: boolean; abandoned?: boolean } = {},
+  opts: {
+    takenOver?: boolean;
+    abandoned?: boolean;
+    /** T240: cancel THIS request and no other. The header's Cancel for
+     *  a sign-up names the one it saw go up, so a tap that lands after
+     *  the student finished cannot take down the ticket or the waiver
+     *  that followed it. Absent, the cancel is for whatever is up. */
+    onlyId?: string;
+  } = {},
 ): Promise<{ cancelled: boolean }> {
   await ensureDisplayLoaded();
   expireIfDue(now);
   const c = state.current;
+  if (
+    opts.onlyId !== undefined &&
+    (c === null || c.id !== opts.onlyId || c.status !== "pending")
+  ) {
+    /* Not what is on the screen any more: nothing is cancelled, and the
+     * display is NOT pushed to idle, because something else may be up. */
+    return { cancelled: false };
+  }
   if (c === null || c.status !== "pending") {
     /* Nothing up. Still push idle: a display that somehow held a stale
      * scene must end up where the server says it is. */
@@ -1019,6 +1062,16 @@ export async function cancelRequest(
     ...(opts.abandoned === true ? { abandoned: true } : {}),
   });
   emit("display", "idle", {});
+  /* T240: a sign-up leaving the screen is news for the teacher who put
+   * it up (the header stops saying it is there), and an ABANDONED one
+   * is said in words, because nobody at the counter tapped anything. */
+  if (isSignup(c)) {
+    emit("teacher", "cancelled", {
+      requestId: c.id,
+      kind: c.kind,
+      ...(opts.abandoned === true ? { abandoned: true } : {}),
+    });
+  }
   return { cancelled: true };
 }
 
@@ -1046,11 +1099,10 @@ export async function completeRequest(
   c.result = result;
   c.completedAt = now;
   /* T204: the student finished, so the abandon clock stops; and a
-   * self-serve sign-up goes into the tray's own map, because the next
-   * scene will take `current` and the teacher has not met this one
-   * yet. */
+   * sign-up goes into the tray's own map, because the next scene will
+   * take `current` and the teacher has not met this one yet. */
   clearAbandonTimer();
-  if (isSelfServeSignup(c)) {
+  if (isSignup(c)) {
     state.signups.set(c.id, c);
     emitSignups(now);
   }
@@ -1283,7 +1335,7 @@ export async function pendingResultFor(
   return null;
 }
 
-/* --- T204: the self-serve sign-up ------------------------------------ */
+/* --- T204: the sign-up (started by a teacher since T240) ------------- */
 
 /** What the tray shows: a name and a moment, and nothing else. The
  *  student's email and phone are on the request and are served only to
@@ -1321,7 +1373,7 @@ function asPendingSignup(request: DisplayRequest): PendingSignup {
  */
 function liveSignup(r: DisplayRequest, now: number): boolean {
   return (
-    isSelfServeSignup(r) &&
+    isSignup(r) &&
     r.status === "completed" &&
     r.consumedAt === null &&
     !state.spent.has(r.id) &&
@@ -1368,7 +1420,7 @@ export async function pendingSignups(
   for (const one of memorySignups(now)) byId.set(one.requestId, one);
   if (dbConfigured()) {
     const rows = await boundedDb(
-      listSelfServeSignups(new Date(now)),
+      listSignups(new Date(now)),
       TABLE_WAIT_MS,
       [] as DisplayRequestRow[],
     );
@@ -1389,7 +1441,7 @@ export async function pendingSignups(
 
 /** One waiting sign-up by id, for the route that prefills the teacher's
  *  form. Null when it is not a completed, unconsumed, unexpired
- *  self-serve sign-up, which is every case a teacher may not open. */
+ *  sign-up, which is every case a teacher may not open. */
 export async function signupById(
   requestId: string,
   now = Date.now(),
@@ -1431,10 +1483,10 @@ export async function clearSignup(
    * signature is a different scene with a different route to finish it,
    * and spending one here would take it off the screen from under the
    * student. So a request that resolves to something other than a
-   * self-serve sign-up is refused with nothing spent; only an id no
+   * sign-up is refused with nothing spent; only an id no
    * store can account for is spent on the teacher's word. */
   const held = await loadRequest(requestId, now);
-  if (held !== null && !isSelfServeSignup(held)) {
+  if (held !== null && !isSignup(held)) {
     return { cleared: false, marked: false, wrongKind: true };
   }
   markSpent(requestId);
@@ -1454,96 +1506,6 @@ export async function clearSignup(
   return { cleared: true, marked, wrongKind: false };
 }
 
-/**
- * The student started it themselves (`POST /api/display/start`). The
- * same request, the same table and the same hub as a scene a teacher
- * puts up; what differs is the initiator, the four hour life of an
- * unconsumed result, and the abandon clock below.
- *
- * Refused when a request is already in progress: only one thing holds
- * the screen at a time, which is the guard that keeps two flows from
- * both believing they own the display.
- */
-export async function startSignup(input: {
-  displayId: string;
-  payload: Record<string, unknown>;
-  private?: Record<string, unknown>;
-  now?: number;
-}): Promise<
-  | { ok: true; request: DisplayRequest }
-  | { ok: false; status: number; error: string; reason: "unpaired" | "busy" }
-> {
-  await ensureDisplayLoaded();
-  const now = input.now ?? Date.now();
-  expireIfDue(now);
-  const p = state.paired;
-  if (p === null || p.id !== input.displayId) {
-    return {
-      ok: false,
-      status: 401,
-      reason: "unpaired",
-      error: "This screen is not paired.",
-    };
-  }
-  const held = state.current;
-  if (held !== null && held.status === "pending") {
-    return {
-      ok: false,
-      status: 409,
-      reason: "busy",
-      error: "The front desk is using this screen. Please try again shortly.",
-    };
-  }
-  const request: DisplayRequest = {
-    id: randomBytes(12).toString("base64url"),
-    displayId: p.id,
-    kind: "register",
-    initiator: "display",
-    payload: input.payload,
-    private: input.private ?? {},
-    status: "pending",
-    result: null,
-    reason: null,
-    /* Nobody put this up, so nobody's staff id is on it. The teacher who
-     * eventually creates the client is named by their own token on the
-     * write, which is the attribution that matters. */
-    requestedByStaffId: null,
-    createdAt: now,
-    completedAt: null,
-    consumedAt: null,
-    expiresAt: now + signupTtlMs(),
-  };
-  state.current = request;
-  clearExpiryTimer();
-  armAbandon(now);
-  void boundedDb(
-    insertDisplayRequest({
-      id: request.id,
-      displayId: request.displayId,
-      kind: request.kind,
-      initiator: request.initiator,
-      payload:
-        Object.keys(request.private).length === 0
-          ? request.payload
-          : { ...request.payload, [PRIVATE_KEY]: request.private },
-      status: request.status,
-      result: null,
-      requestedByStaffId: null,
-      createdAt: new Date(request.createdAt),
-      completedAt: null,
-      consumedAt: null,
-      expiresAt: new Date(request.expiresAt),
-    }),
-    TABLE_WAIT_MS,
-    false,
-  );
-  void boundedDb(sweepDisplayRequests(new Date(now)), TABLE_WAIT_MS, false);
-  const scene = sceneFor(request);
-  emit("display", scene.event, scene.data);
-  console.log(`[display] self-serve sign-up started ${request.id}`);
-  return { ok: true, request };
-}
-
 /** The abandon clock. Re-armed by every touch; it fires once and, when
  *  the student really has stopped, cancels the sign-up with
  *  `abandoned: true` so the screen goes back to idle with nothing kept. */
@@ -1559,13 +1521,13 @@ function armAbandon(now: number): void {
   const timer: ReturnType<typeof setTimeout> = setTimeout(() => {
     if (state.abandonTimer === timer) state.abandonTimer = null;
     const c = state.current;
-    if (c === null || c.status !== "pending" || !isSelfServeSignup(c)) return;
+    if (c === null || c.status !== "pending" || !isSignup(c)) return;
     if (c.id !== armedFor) return;
     if (Date.now() - state.lastTouch < window) {
       /* A touch landed while this was in flight; the touch re-arms. */
       return;
     }
-    console.log(`[display] self-serve sign-up ${c.id} abandoned`);
+    console.log(`[display] sign-up ${c.id} abandoned`);
     void cancelRequest(Date.now(), { abandoned: true });
   }, window);
   (timer as unknown as { unref?: () => void }).unref?.();
@@ -1585,7 +1547,7 @@ export function touchSignup(
     c.id !== requestId ||
     c.displayId !== displayId ||
     c.status !== "pending" ||
-    !isSelfServeSignup(c)
+    !isSignup(c)
   ) {
     return false;
   }
@@ -1605,6 +1567,11 @@ export async function displayState(now = Date.now()): Promise<{
   lastSeenAt: string | null;
   connected: boolean;
   busy: boolean;
+  /** T240: the request id of a sign-up that is on the customer screen
+   *  RIGHT NOW, waiting for the student, or null. What the header's
+   *  "Sign-up is on the customer screen" reads, so it is the server's
+   *  picture and survives a reload of the teacher's tab. */
+  signupOnScreen: string | null;
   storage: string;
   durable: boolean;
 }> {
@@ -1621,6 +1588,10 @@ export async function displayState(now = Date.now()): Promise<{
       p?.lastSeenAt == null ? null : new Date(p.lastSeenAt).toISOString(),
     connected: displayConnected(now),
     busy: current !== null && current.status === "pending",
+    signupOnScreen:
+      current !== null && current.status === "pending" && isSignup(current)
+        ? current.id
+        : null,
     storage: storageMode(),
     /* A pairing survives a restart only with BOTH halves: the row
      * (DATABASE_URL) and a cookie key that can be derived again

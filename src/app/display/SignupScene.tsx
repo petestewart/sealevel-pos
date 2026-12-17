@@ -9,8 +9,9 @@ import { birthDateRequired, readBirthDate } from "@/lib/birthdate";
 import type { SignupPayload } from "@/lib/displaysignup";
 
 /**
- * "New here? Sign up", as the student does it (T204, Phase 2.5 item 5;
- * design "Self-serve" and "Scene 3").
+ * The sign-up, as the student does it (T204, Phase 2.5 item 5; design
+ * "Self-serve" and "Scene 3"). Since T240 a teacher puts it on the
+ * screen from the front desk iPad; the student no longer starts it.
  *
  * One scene with steps, the student holding the iPad the whole way:
  * their four fields and the two opt-in boxes, then the studio's waiver
