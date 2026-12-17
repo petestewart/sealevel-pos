@@ -612,8 +612,9 @@ presents Scene 4 first, and `/api/purchase-contract` refuses the
 live purchase (409, plain sentence) unless the request carries a fresh,
 unconsumed contract signature for THIS contract and client, or the same
 PIN token Scene 2's override issues. The override sits beside "Waiting
-for the customer to sign" as "Sell without a signature", takes the
-signed-in teacher's own PIN, and is filed on the client the same way:
+for the customer to sign" as "Sell without a signature", takes a
+teacher's own PIN (any enrolled teacher's since T238), and is filed on
+the client the same way:
 a Notes line ("Membership <name> sold by <teacher> without a customer
 signature") and the staff id in the log line, so the contract receipt
 row records `signature: none, overridden_by: <staff id>`. The rule is

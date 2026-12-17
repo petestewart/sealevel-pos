@@ -787,14 +787,16 @@ async function runCheckout(
       return NextResponse.json({ error: asked }, { status: 400 });
     }
     override = asked;
-    /* T94 review's rule: the token's own purpose and this teacher's own
-     * id. A PIN typed to discount a sale or to overdraw an account does
-     * not authorize this, and a token carried across a sign-out names
-     * somebody who is not behind the tap. */
-    overrideTeacher = verifyCompToken(override.token, OVERRIDE_PURPOSE);
-    if (overrideTeacher !== null && overrideTeacher.id !== session.staffId) {
-      overrideTeacher = null;
-    }
+    /* T94 review's rule: the token's own purpose, and typed under this
+     * session. A PIN typed to discount a sale or to overdraw an account
+     * does not authorize this, and a token carried across a sign-out was
+     * typed for somebody else's tap. T238: the teacher it NAMES is the
+     * PIN's owner, who need not be the one signed in. */
+    overrideTeacher = verifyCompToken(
+      override.token,
+      OVERRIDE_PURPOSE,
+      session.staffId,
+    );
     if (overrideTeacher === null) {
       return NextResponse.json(
         {
@@ -908,18 +910,16 @@ async function runCheckout(
     const overrideAsk: unknown = payload?.approvalOverride;
     if (overrideAsk !== undefined && overrideAsk !== null) {
       const token = (overrideAsk as { token?: unknown })?.token;
-      /* T94 review's rule, as T112 copies it: the token's own PURPOSE and
-       * this teacher's own id. A PIN typed to discount a sale, to
+      /* T94 review's rule, as T112 copies it: the token's own PURPOSE,
+       * and typed under this session. A PIN typed to discount a sale, to
        * overdraw an account or to override a pass does not approve one,
-       * and a token carried across a sign-out names somebody who is not
-       * behind the tap. */
+       * and a token carried across a sign-out was typed for somebody
+       * else's tap. T238: any teacher's PIN approves, and the record
+       * names its owner. */
       approvalTeacher =
         typeof token === "string"
-          ? verifyCompToken(token, APPROVE_PURPOSE)
+          ? verifyCompToken(token, APPROVE_PURPOSE, session.staffId)
           : null;
-      if (approvalTeacher !== null && approvalTeacher.id !== session.staffId) {
-        approvalTeacher = null;
-      }
       if (approvalTeacher === null) {
         return NextResponse.json(
           {
@@ -1122,14 +1122,13 @@ async function runCheckout(
   if (discount !== null) {
     teacher =
       typeof teacherTokenRaw === "string"
-        ? verifyCompToken(teacherTokenRaw, "comp")
+        ? verifyCompToken(teacherTokenRaw, "comp", session.staffId)
         : null;
-    /* T94 review: and it must be THIS teacher's. /api/teacher/verify
-     * only ever mints a token for the signed-in teacher, so a token
-     * naming somebody else is one carried across a sign-out inside its
-     * ten minutes: the name on the record would not be the name behind
-     * the tap. */
-    if (teacher !== null && teacher.id !== session.staffId) teacher = null;
+    /* T238: `teacher` is the PIN's OWNER, whoever is signed in, and is
+     * who the comp record names. T94 review's worry, a token carried
+     * across a sign-out inside its ten minutes, is answered inside
+     * verifyCompToken: the token is good only under the session it was
+     * typed under. */
     if (teacher === null) {
       return NextResponse.json(
         { error: "Enter your PIN to discount this sale.", reason: "teacher" },
@@ -1188,15 +1187,13 @@ async function runCheckout(
   if (overdraftTokenRaw !== undefined) {
     overdraftTeacher =
       typeof overdraftTokenRaw === "string"
-        ? verifyCompToken(overdraftTokenRaw, "overdraft")
+        ? verifyCompToken(overdraftTokenRaw, "overdraft", session.staffId)
         : null;
     /* Its own purpose, signed in: a PIN typed to discount a sale is not
      * a PIN typed to overdraw an account, and separate request fields
-     * are no separation while one token answers for both. And this
-     * teacher's, for the reason the discount token's check gives. */
-    if (overdraftTeacher !== null && overdraftTeacher.id !== session.staffId) {
-      overdraftTeacher = null;
-    }
+     * are no separation while one token answers for both. And typed
+     * under this session, for the reason the discount token's check
+     * gives; the PIN itself may be any teacher's (T238). */
     if (overdraftTeacher === null) {
       return NextResponse.json(
         {
@@ -1694,7 +1691,7 @@ async function runCheckout(
     console.log(
       `[customer-confirms] override sale=${suppressed ? "suppressed" : (saleId ?? "unknown")} ` +
         `client=${clientId ?? "house"} ` +
-        teacherLogTag(approvalTeacher),
+        teacherLogTag(approvalTeacher, session.staffId),
     );
     let via: "formula" | "notes" | null = null;
     const house = houseClientId();
@@ -2749,7 +2746,7 @@ async function runCheckout(
           `discount=${discount.mode}:${discount.value} ` +
           `off=${off.toFixed(2)} paid=${onTicket.toFixed(2)} ` +
           `shape=lines giftcards=${landedCards} ` +
-          teacherLogTag(teacher) +
+          teacherLogTag(teacher, session.staffId) +
           (noteId !== null ? ` note=${noteId}` : ""),
       );
       await insertCompReceipt({
@@ -3298,7 +3295,7 @@ async function runCheckout(
               `discount=${discount.mode}:${discount.value} ` +
               `off=${cart.discounted.toFixed(2)} paid=${paid.toFixed(2)} ` +
               `shape=lines for=${cart.group.forClientId ?? "self"} ` +
-              teacherLogTag(teacher) +
+              teacherLogTag(teacher, session.staffId) +
               (noteId !== null ? ` note=${noteId}` : ""),
           );
           await insertCompReceipt({
@@ -3718,7 +3715,7 @@ async function runCheckout(
     `kind=${compReason?.kind ?? "none"} ` +
     `discount=${discount ? `${discount.mode}:${discount.value}` : "none"} ` +
     `off=${discounted.toFixed(2)} paid=${paid.toFixed(2)} shape=${shape} ` +
-    teacherLogTag(teacher);
+    teacherLogTag(teacher, session.staffId);
 
   /* T45: the note on the client. Mindbody's checkout carries no notes
    * field, but a client has Formula Notes (`POST
@@ -3793,7 +3790,7 @@ async function runCheckout(
       `[overdraft] ${target()} sale=${suppressed ? "suppressed" : (saleId ?? "unknown")} ` +
         `client=${clientId ?? "house"} charged=${overdraft.charged.toFixed(2)} ` +
         `balance=${overdraft.balance.toFixed(2)} short=${short.toFixed(2)} ` +
-        `teacher=${overdraft.teacher.id}`,
+        teacherLogTag(overdraft.teacher, session.staffId),
     );
     let via: "formula" | "notes" | null = null;
     const house = houseClientId();
@@ -3872,7 +3869,7 @@ async function runCheckout(
         `client=${clientId ?? "house"} pass=${override.metadataId} ` +
         `substitute=${substitution?.metadataId ?? "none"} ` +
         `reason=${JSON.stringify(note)} kind=${override.reason.kind} ` +
-        teacherLogTag(overrideTeacher),
+        teacherLogTag(overrideTeacher, session.staffId),
     );
     let via: "formula" | "notes" | null = null;
     const house = houseClientId();

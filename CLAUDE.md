@@ -262,6 +262,30 @@ was authorized, which is T202's rule for a suppressed release. A refusal or
 an error still costs the PIN, because neither is evidence that nothing was
 written.
 
+**ANY enrolled teacher's PIN is accepted for all six, whoever is signed in
+on the iPad, and the PIN names who authorized it** (T238, Pete: "Any user's
+PIN should work and identify who they are ... The current user's PIN works
+but others don't seem to"). Two things had refused a colleague's PIN:
+`verifyTeacherPin` only compared the digits with the SIGNED-IN teacher's
+own row (since PINs stopped being unique, migration 11), and every reader
+refused a token naming anybody but the session's own teacher (T94 review).
+Now `verifyTeacherPin` (`src/lib/teacherpins.ts`) answers the PIN's OWNER:
+the signed-in teacher's own PIN means them, otherwise the one other row
+whose hash matches, and digits two or more OTHER teachers share are
+refused in words ("More than one teacher uses that PIN...") because a
+record must not guess a name. The token names the owner and also carries
+the staff id of the session it was typed under, and `verifyCompToken`
+takes that id, so a token carried across a sign-out still fails. Every
+record (the Notes lines, comp, contract and overdraft records, the log's
+`teacher=`) names the PIN's owner; the log adds `signed-in=<id>` when the
+two differ, and a T62 Notes entry is still signed by the signed-in
+teacher. **The Mindbody write itself still runs under the SIGNED-IN
+teacher's token** (`requireActor` is unchanged), the only one this iPad
+holds. The pad's auto-submit length (`/api/teacher`'s `pinLength`) is
+null while another teacher's PIN could be longer, which brings back the
+Done key. `scripts/test-any-teacher-pin.ts` drives all of it with no
+Mindbody call.
+
 ### A promotion code is Mindbody's to judge (T220)
 
 The studio emails returning drop-in students a per-student, single-use
@@ -769,8 +793,9 @@ precedent, which is why a text field here is not the typed-amount rule
 being broken). `/api/checkin`, `/api/book` and `/api/guest` take an
 optional `waiverOverride: {token, reason}`; `claimWaiverOverride` in
 `src/lib/waiverguard.ts` is the ONE place it is read, and it checks the
-shape, the `waiver` purpose, T94's rule that the token names this
-session's own teacher, and spends it, all before any Mindbody call. The
+shape, the `waiver` purpose, that the token was typed under this session
+(T238: any teacher's PIN, and the record names its owner), and spends
+it, all before any Mindbody call. The
 write then runs exactly as it did and the sentence is filed on the
 client the way T45/T62 file a comp's reason ("Checked in without a
 signed waiver by <teacher> at the counter: <reason>", with the add's,
@@ -793,9 +818,10 @@ and nowhere else**: a LIVE purchase must carry either a
 `displayRequestId` naming a completed, unconsumed, unexpired `contract`
 request for THIS client, contract and start day whose recorded sha256 of
 the RAW terms still matches the terms as Mindbody serves them now, or a
-`signatureOverride` token minted from the teacher's own PIN for the new
-`contract` purpose (T94's rule: the purpose and the session's own staff
-id), spent once and filed on the client as a Notes line naming them. The
+`signatureOverride` token minted from a teacher's own PIN for the new
+`contract` purpose (the purpose, and typed under this session; since
+T238 any enrolled teacher's PIN), spent once and filed on the client as
+a Notes line naming the PIN's owner. The
 `Test: true` rehearsal is exempt and unchanged. With NO display paired
 the purchase asks for the PIN every time and says so, deliberately: a
 studio that wants signatures should notice when the screen that collects
@@ -1238,8 +1264,9 @@ while `git clone` works, so clone the repo rather than fetching files.
   `mindbody:probe-payments --live` in ai-manager against a client with a
   current card to close this.
 - **Teacher attribution is unverified live (T49).** A comp still takes
-  the teacher's own PIN in the dialog, every time (T48: stored hashed and
-  unique in `teacher_pins`, enrolled through a one-time Mindbody sign-in
+  a teacher's own PIN in the dialog, every time (T48: stored hashed in
+  `teacher_pins`, not unique since migration 11, any teacher's accepted
+  since T238, enrolled through a one-time Mindbody sign-in
   or the devtools-gated admin route). On top of that every teacher signs
   in with their own Mindbody login (T50: required, the full-screen gate
   after the device lock; since T61 the header shows only the account

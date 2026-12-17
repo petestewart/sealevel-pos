@@ -191,7 +191,7 @@ export default function OverrideDialog(props: {
         setPinMsg(
           typeof body?.error === "string"
             ? body.error
-            : "That is not your PIN.",
+            : "That PIN does not match any teacher.",
         );
         setPinShake((g) => g + 1);
       } else {

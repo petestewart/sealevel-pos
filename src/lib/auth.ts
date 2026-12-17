@@ -309,10 +309,10 @@ export function recordDisplayPollSuccess(): void {
  * configuration; there is no auth-disabled bypass here, because that
  * bypass is exactly what let the $2 comp through.
  *
- * `c2.<purpose>.<staff id>.<name, base64url>.<issued-at ms>.<hmac>`, the
- * T44 token shape with a new prefix. Nothing in it is secret; the
- * signature is what makes it trustworthy, and the PIN a teacher typed
- * never enters it.
+ * `c3.<purpose>.<staff id>.<name, base64url>.<session staff id>.
+ * <issued-at ms>.<hmac>`, the T44 token shape with a new prefix. Nothing
+ * in it is secret; the signature is what makes it trustworthy, and the
+ * PIN a teacher typed never enters it.
  *
  * T94 review: the PURPOSE is signed into it, and a reader names the
  * purpose it will accept. A teacher who typed their PIN to discount a
@@ -320,10 +320,21 @@ export function recordDisplayPollSuccess(): void {
  * pass as the authorization to overdraw an account, nor the reverse:
  * two separate request fields are not a separation while one value fits
  * both. The prefix moved from c1 to c2 with the shape, so a token minted
- * before this change fails closed rather than being read as a comp. */
+ * before this change fails closed rather than being read as a comp.
+ *
+ * T238 (Pete: "Any user's PIN should work and identify who they are"):
+ * the teacher the token NAMES is the PIN's owner, who need not be the
+ * teacher signed in on the iPad. T94 review had every reader refuse a
+ * token naming anybody but the session's own teacher, which is half of
+ * why a colleague's PIN never worked. What that check was FOR is kept,
+ * by signing in a second id: the staff id of the session the PIN was
+ * typed under. A reader passes its own session's staff id and the token
+ * is good only there, so one carried across a sign-out inside its ten
+ * minutes still fails, while the name on the record is the name behind
+ * the PIN. c2 moved to c3 with the shape, failing closed as before. */
 
 const COMP_TOKEN_TTL_MS = 10 * 60 * 1000;
-const COMP_TOKEN_PREFIX = "c2";
+const COMP_TOKEN_PREFIX = "c3";
 
 /** What a teacher's PIN authorized: a discount, charging an account past
  *  its balance (T94), overriding a pass Mindbody's own rules refused
@@ -383,28 +394,42 @@ function signComp(payload: string): string {
   return createHmac("sha256", compTokenKey()).update(payload).digest("hex");
 }
 
-/** A fresh comp token for a teacher whose PIN just matched. */
+/** A fresh comp token for a teacher whose PIN just matched, typed
+ *  under the session of `sessionStaffId` (T238: the two may differ). */
 export function issueCompToken(
   teacher: TeacherIdentity,
   purpose: CompPurpose,
+  sessionStaffId: number,
   now = Date.now(),
 ): string {
   const name = Buffer.from(teacher.name, "utf8").toString("base64url");
-  const payload = `${COMP_TOKEN_PREFIX}.${purpose}.${teacher.id}.${name}.${now}`;
+  const payload =
+    `${COMP_TOKEN_PREFIX}.${purpose}.${teacher.id}.${name}.` +
+    `${sessionStaffId}.${now}`;
   return `${payload}.${signComp(payload)}`;
 }
 
-/** The teacher a presented comp token names, when validly signed and
- *  inside its ten minutes; else null. */
+/** The teacher a presented comp token names -- the PIN's OWNER, whoever
+ *  is signed in (T238) -- when it is validly signed, inside its ten
+ *  minutes, for this purpose, and was typed under the session of
+ *  `sessionStaffId`; else null. */
 export function verifyCompToken(
   token: string,
   purpose: CompPurpose,
+  sessionStaffId: number,
   now = Date.now(),
 ): TeacherIdentity | null {
   const parts = token.split(".");
-  if (parts.length !== 6) return null;
-  const [prefix, purposeRaw, idRaw, nameRaw, issuedAtRaw, sig] = parts;
-  if (prefix !== COMP_TOKEN_PREFIX || !idRaw || !issuedAtRaw || !sig) {
+  if (parts.length !== 7) return null;
+  const [prefix, purposeRaw, idRaw, nameRaw, sessionRaw, issuedAtRaw, sig] =
+    parts;
+  if (
+    prefix !== COMP_TOKEN_PREFIX ||
+    !idRaw ||
+    !sessionRaw ||
+    !issuedAtRaw ||
+    !sig
+  ) {
     return null;
   }
   /* T94 review: the purpose the caller asked for, and only it. Checked
@@ -412,9 +437,16 @@ export function verifyCompToken(
    * authorization is refused on what it SAYS, not on a key. */
   if (purposeRaw !== purpose) return null;
   if (!/^\d{1,12}$/.test(idRaw) || !/^\d{1,15}$/.test(issuedAtRaw)) return null;
+  if (!/^\d{1,12}$/.test(sessionRaw)) return null;
   if (!/^[A-Za-z0-9_-]*$/.test(nameRaw ?? "")) return null;
+  /* T238: the session it was typed under, and only it. This is what
+   * T94 review's "this teacher's own id" check was protecting, without
+   * requiring the PIN to be the signed-in teacher's. */
+  if (Number(sessionRaw) !== sessionStaffId) return null;
   /* Signature first, constant-time, as for the device token. */
-  const payload = `${COMP_TOKEN_PREFIX}.${purposeRaw}.${idRaw}.${nameRaw}.${issuedAtRaw}`;
+  const payload =
+    `${COMP_TOKEN_PREFIX}.${purposeRaw}.${idRaw}.${nameRaw}.` +
+    `${sessionRaw}.${issuedAtRaw}`;
   if (!safeEqual(sig, signComp(payload))) return null;
   const issuedAt = Number(issuedAtRaw);
   if (issuedAt > now + 60_000) return null;
@@ -476,7 +508,15 @@ export function cookieValue(request: Request, name: string): string | null {
   return null;
 }
 
-/** `teacher=<id>` or `teacher=none`, for the comp log line. */
-export function teacherLogTag(teacher: TeacherIdentity | null): string {
-  return `teacher=${teacher === null ? "none" : teacher.id}`;
+/** `teacher=<id>` or `teacher=none`, for the comp log line. Since T238
+ *  the teacher is the PIN's owner, so with `signedInId` given and
+ *  different the tag says both: `teacher=<id> signed-in=<id>`. */
+export function teacherLogTag(
+  teacher: TeacherIdentity | null,
+  signedInId?: number,
+): string {
+  if (teacher === null) return "teacher=none";
+  return signedInId !== undefined && signedInId !== teacher.id
+    ? `teacher=${teacher.id} signed-in=${signedInId}`
+    : `teacher=${teacher.id}`;
 }

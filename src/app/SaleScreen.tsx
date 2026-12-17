@@ -2220,7 +2220,10 @@ function PaymentPanel(props: {
    *  PIN step opens (Pete: "I should not have to click Done, it should
    *  automatically enable Done on the last digit"): at that many digits
    *  the entry submits itself. Null (a PIN set before the length was
-   *  recorded, no database, or the read failed) keeps the Done key. */
+   *  recorded, no database, or the read failed) keeps the Done key.
+   *  T238: any teacher's PIN is accepted here, so the server also
+   *  answers null while some teacher's PIN could be LONGER; submitting
+   *  at this count would cut theirs short and call it a miss. */
   const [pinLength, setPinLength] = useState<number | null>(null);
   const [pinMsg, setPinMsg] = useState<string | null>(null);
   const [pinShake, setPinShake] = useState(0);
@@ -4778,7 +4781,13 @@ function PaymentPanel(props: {
         );
         setPinNow(Date.now());
       } else if (res.status === 401) {
-        setPinMsg("That PIN does not match any teacher.");
+        /* The server's own sentence: a plain miss, a teacher with no
+           PIN yet, or digits two teachers share (T238). */
+        setPinMsg(
+          typeof body?.error === "string"
+            ? body.error
+            : "That PIN does not match any teacher.",
+        );
         setPinShake((g) => g + 1);
       } else {
         setPinMsg(

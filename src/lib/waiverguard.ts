@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import {
   spendCompToken,
+  teacherLogTag,
   unspendCompToken,
   verifyCompToken,
   type TeacherIdentity,
@@ -28,9 +29,11 @@ import {
  *      typed to discount a sale, to overdraw an account, to override a
  *      pass, to approve a sale or to sell a membership unsigned is
  *      refused here in words with nothing written;
- *   3. T94's rule: the token must name the teacher whose session is
- *      behind the request, so one teacher's PIN cannot authorize
- *      another's tap;
+ *   3. the session: the token must have been typed under the session
+ *      behind the request, so one carried across a sign-out is refused.
+ *      Whose PIN it was is NOT checked (T238): any teacher's is good,
+ *      and the teacher the token names, its owner, is who the record
+ *      says took responsibility;
  *   4. the SPEND, atomically, so a token that arrives twice writes once.
  *
  * The spend is up front on purpose. A token released back into the pool
@@ -76,10 +79,15 @@ export function claimWaiverOverride(
     };
   }
   /* T94 review's rule, both halves: the purpose signed into the token,
-   * and this session's own staff id. */
-  const teacher = verifyCompToken(parsed.token, WAIVER_PURPOSE);
+   * and the session it was typed under. The teacher it names is the
+   * PIN's owner, signed in here or not (T238). */
+  const teacher = verifyCompToken(
+    parsed.token,
+    WAIVER_PURPOSE,
+    session.staffId,
+  );
   /* One sentence for every way the token is no good -- wrong purpose,
-   * another teacher's, expired, forged, already spent -- so a caller
+   * another session's, expired, forged, already spent -- so a caller
    * learns nothing from WHICH it was. */
   const refused = (): WaiverOverrideClaim => ({
     ok: false,
@@ -92,7 +100,7 @@ export function claimWaiverOverride(
       { status: 401 },
     ),
   });
-  if (teacher === null || teacher.id !== session.staffId) return refused();
+  if (teacher === null) return refused();
   if (!spendCompToken(parsed.token)) return refused();
   return {
     ok: true,
@@ -145,7 +153,8 @@ export async function fileWaiverOverrideNote(opts: {
   );
   console.log(
     `[waiver-override] ${override.flow} client=${opts.clientId} ` +
-      `teacher=${override.teacher.id} reason=${JSON.stringify(override.reason)}`,
+      `${teacherLogTag(override.teacher, opts.session?.staffId)} ` +
+      `reason=${JSON.stringify(override.reason)}`,
   );
   const filed = await fileFormulaNote({
     session: opts.session,

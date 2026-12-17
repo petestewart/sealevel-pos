@@ -134,6 +134,14 @@ use. **Until this is done the app must not sit at the counter**: it is an open
 endpoint against live student data.
 
 - [x] Auth: shared device PIN (T21); teacher identity only where it matters, a comp, by the teacher's own stored PIN (T48, superseding T44's shift sign-in)
+- [x] Any enrolled teacher's PIN authorizes, whoever is signed in on the
+  iPad, and names who it was (Pete, 2026-12-16: "The current user's PIN
+  works but others don't seem to"). **T238** (`verifyTeacherPin` finds
+  the PIN's owner instead of checking only the signed-in teacher's row;
+  the token names the owner and is bound to the session it was typed
+  under, replacing the readers' "must be the signed-in teacher" check;
+  records name the owner; digits two other teachers share are refused;
+  `scripts/test-any-teacher-pin.ts`). Owed: one try at the real counter.
 - [ ] Railway service, deployed (steps in docs/DEPLOY.md)
 - [ ] `POS_DEVTOOLS=false`, `POS_DRY_RUN=false`, mode banner verified
 - [ ] Add to Home Screen on the studio iPad
