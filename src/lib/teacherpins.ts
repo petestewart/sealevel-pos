@@ -26,8 +26,9 @@ import type { TeacherIdentity } from "./auth";
  * need to store them in our own db. even with phone #'s it's not
  * impossible that 2 people could have the same last 4 digits." So a PIN
  * is chosen by the teacher, 4 to 6 digits, stored by us, and unique.
- * (Not unique since migration 11, and since T238 a PIN names whoever it
- * belongs to, whoever is signed in: see verifyTeacherPin.)
+ * (Migration 11 dropped uniqueness; T238 brought it back, because a PIN
+ * now names whoever it belongs to, whoever is signed in: see
+ * verifyTeacherPin and setTeacherPin.)
  *
  * Storage (db.ts, migration 5): two values per row and never the PIN.
  * `pin_hash` is scrypt with a random per-row salt, the value a match is
@@ -134,8 +135,9 @@ export type PinCheck =
  * who every record of the authorization names.
  *
  * `signedIn` is the teacher the session names, and it settles the one
- * question the digits cannot: PINs need not be unique (migration 11,
- * Pete: "there's no reason to force PINs to be unique"), so
+ * question the digits cannot. PINs are unique at setup again (T238),
+ * but two rows may still share digits from the months they were not
+ * (migration 11), so
  *
  *   - the signed-in teacher's own PIN always means the signed-in
  *     teacher, checked first and at the cost of one scrypt, which is
@@ -281,6 +283,21 @@ export async function setTeacherPin(
   pin: string,
   setVia: "mindbody-signin" | "admin",
 ): Promise<TeacherPinWrite> {
+  /* PINs are unique again (Pete, on T238: "they have to be unique"): a
+   * PIN names whoever typed it, on any iPad, so two teachers must not
+   * hold the same digits. Checked against every OTHER teacher's scrypt
+   * hash, the same way verifyTeacherPin reads them, because `pin_lookup`
+   * moves with its key and an index on it alone would miss a row written
+   * under an older one. Migration 19's unique index is the backstop for
+   * two teachers choosing the same PIN in the same second. */
+  const self = String(teacher.id);
+  const held = await listTeacherPinHashes();
+  if (!held.available) return { ok: false, reason: "unavailable" };
+  const others = held.rows.filter((r) => r.staffId !== self);
+  const matched = await Promise.all(
+    others.map((r) => pinMatchesHashAsync(pin, r.pinHash)),
+  );
+  if (matched.some((m) => m)) return { ok: false, reason: "taken" };
   return upsertTeacherPin({
     staffId: String(teacher.id),
     name: teacher.name,

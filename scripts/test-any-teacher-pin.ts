@@ -59,11 +59,31 @@ async function main(): Promise<void> {
       [ana, "1111"],
       [bea, "222222"],
       [cy, "3333"],
-      [di, "3333"],
     ] as const) {
       const set = await pins.setTeacherPin(t, pin, "admin");
       check(`enrolled ${t.name}`, set.ok, set);
     }
+    /* PINs are unique: a PIN another teacher holds is refused at setup,
+     * and a teacher may set their own PIN again. */
+    const dupe = await pins.setTeacherPin(di, "3333", "admin");
+    check(
+      "a PIN another teacher already holds is refused as taken",
+      !dupe.ok && dupe.reason === "taken",
+      dupe,
+    );
+    const again = await pins.setTeacherPin(cy, "3333", "admin");
+    check("a teacher can set their own PIN again", again.ok, again);
+    /* A pair left over from before uniqueness came back: written past
+     * setTeacherPin, with the backstop index out of the way as it would
+     * be on a database that already held the pair. */
+    await pool.query(`DROP INDEX IF EXISTS teacher_pins_pin_lookup_key`);
+    await pool.query(
+      `INSERT INTO teacher_pins (staff_id, name, pin_hash, pin_lookup, set_via, pin_length)
+       VALUES ($1, $2, $3, $4, 'admin', 4)
+       ON CONFLICT (staff_id) DO UPDATE
+         SET pin_hash = excluded.pin_hash, pin_lookup = excluded.pin_lookup`,
+      [String(di.id), di.name, pins.hashPin("3333"), pins.pinLookup("3333")],
+    );
   }
 
   /* ---- The PIN store ---- */

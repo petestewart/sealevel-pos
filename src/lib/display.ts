@@ -924,16 +924,27 @@ export async function presentRequest(input: {
       emit("display", scene.event, scene.data);
       return { ok: true, request: held, replaced: true };
     }
-    const signupHolds = isSignup(held);
-    return {
-      ok: false,
-      status: 409,
-      reason: "busy",
-      holdingSignup: signupHolds,
-      error: signupHolds
-        ? "Someone is signing up on the customer screen."
-        : "The customer display is already showing something.",
-    };
+    /* A mirrored cart never holds the screen against something a
+     * teacher asked for (Pete, on T240's "Take over" over a cart: "what").
+     * The live ticket is informational and nobody is half way through
+     * it, so a sign-up, a waiver or a contract takes its place with no
+     * question asked and no apology shown; the mirror resumes on the
+     * next priced change. An approve ticket, a summary and every other
+     * scene still hold the screen as before. */
+    if (input.kind !== "ticket" && isLiveTicket(held.kind, held.payload)) {
+      await cancelRequest(now, { onlyId: held.id });
+    } else {
+      const signupHolds = isSignup(held);
+      return {
+        ok: false,
+        status: 409,
+        reason: "busy",
+        holdingSignup: signupHolds,
+        error: signupHolds
+          ? "Someone is signing up on the customer screen."
+          : "The customer display is already showing something.",
+      };
+    }
   }
   const request: DisplayRequest = {
     id: randomBytes(12).toString("base64url"),

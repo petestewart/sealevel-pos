@@ -271,9 +271,14 @@ own row (since PINs stopped being unique, migration 11), and every reader
 refused a token naming anybody but the session's own teacher (T94 review).
 Now `verifyTeacherPin` (`src/lib/teacherpins.ts`) answers the PIN's OWNER:
 the signed-in teacher's own PIN means them, otherwise the one other row
-whose hash matches, and digits two or more OTHER teachers share are
-refused in words ("More than one teacher uses that PIN...") because a
-record must not guess a name. The token names the owner and also carries
+whose hash matches. **PINs are unique again** (Pete, same day: "they
+have to be unique"): `setTeacherPin` refuses a PIN another teacher holds
+("That PIN is taken, choose another.") by checking every hash, with
+migration 19's unique index on `pin_lookup` as the backstop, created
+only when no two rows share one today. A pair left over from the months
+uniqueness was off (migration 11) is refused at the pad in words ("More
+than one teacher uses that PIN...") until one of them picks a new PIN,
+because a record must not guess a name. The token names the owner and also carries
 the staff id of the session it was typed under, and `verifyCompToken`
 takes that id, so a token carried across a sign-out still fails. Every
 record (the Notes lines, comp, contract and overdraft records, the log's
@@ -642,6 +647,10 @@ the customer screen" beside "Cancel sign-up" (the server's picture,
 the cancel names the request id, so a late tap cannot take down whatever
 came next. No screen paired, or one not answering, is said in words and
 nothing else happens; a screen showing something else offers Take over.
+**A mirrored cart is not "something else"**: `presentRequest` takes a
+LIVE ticket down for any non-ticket scene a teacher asks for (a sign-up,
+a waiver, a contract), with no question and no apology, since nobody is
+half way through a mirror; an approve ticket and a summary still hold.
 **A sign-up is told apart by its KIND, `register`, never by
 `initiator`** (`isSignup` in `src/lib/display.ts`), which is what keeps
 the tray, automatic and review, the two clocks and Take over working for
@@ -1283,7 +1292,7 @@ while `git clone` works, so clone the repo rather than fetching files.
   current card to close this.
 - **Teacher attribution is unverified live (T49).** A comp still takes
   a teacher's own PIN in the dialog, every time (T48: stored hashed in
-  `teacher_pins`, not unique since migration 11, any teacher's accepted
+  `teacher_pins`, unique again since T238, any teacher's accepted
   since T238, enrolled through a one-time Mindbody sign-in
   or the devtools-gated admin route). On top of that every teacher signs
   in with their own Mindbody login (T50: required, the full-screen gate

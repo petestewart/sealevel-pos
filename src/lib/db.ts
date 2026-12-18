@@ -587,6 +587,30 @@ const MIGRATIONS: { version: number; sql: string }[] = [
         ON client_writes (client_id, at DESC);
     `,
   },
+  {
+    /* PINs are unique again (T238, Pete: "they have to be unique"):
+     * since any teacher's PIN is accepted on any iPad and names whoever
+     * typed it, two teachers must not hold the same digits. setTeacherPin
+     * refuses a PIN another teacher holds by checking every hash; this
+     * index, under the name migration 11 dropped and upsertTeacherPin
+     * still reads, is the backstop for two choosing one PIN at once. It
+     * is created only when no two rows share a lookup today, so a pair
+     * left over from the months uniqueness was off cannot fail the
+     * migration: those are refused at the pad in words until one of them
+     * picks a new PIN. */
+    version: 19,
+    sql: `
+      DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM teacher_pins GROUP BY pin_lookup HAVING count(*) > 1
+        ) THEN
+          CREATE UNIQUE INDEX IF NOT EXISTS teacher_pins_pin_lookup_key
+            ON teacher_pins (pin_lookup);
+        END IF;
+      END $$;
+    `,
+  },
 ];
 
 let migrated: Promise<boolean> | null = null;

@@ -112,7 +112,8 @@ export async function POST(request: Request) {
       );
     }
     if (check.reason === "shared") {
-      /* Digits two other teachers both chose (PINs need not be unique)
+      /* Digits two other teachers both chose (a pair from before PINs
+       * were unique again, T238)
        * cannot say which of them is here, and a record must not guess.
        * Counted by the claim above, like any miss. */
       return NextResponse.json(

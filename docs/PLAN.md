@@ -141,7 +141,8 @@ endpoint against live student data.
   the PIN's owner instead of checking only the signed-in teacher's row;
   the token names the owner and is bound to the session it was typed
   under, replacing the readers' "must be the signed-in teacher" check;
-  records name the owner; digits two other teachers share are refused;
+  records name the owner; PINs are unique again at setup, migration 19,
+  and a pair left over from before is refused at the pad until one changes;
   `scripts/test-any-teacher-pin.ts`). Owed: one try at the real counter.
 - [ ] Railway service, deployed (steps in docs/DEPLOY.md)
 - [ ] `POS_DEVTOOLS=false`, `POS_DRY_RUN=false`, mode banner verified
