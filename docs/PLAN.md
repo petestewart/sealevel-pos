@@ -1493,6 +1493,16 @@ which needs nothing afterwards.
   in a plain Chrome tab on Android instead, the first touch asks for
   full screen. Seen served by `next dev` (the link on `/display` only,
   `application/manifest+json`); not yet installed on the tablet.
+- [x] **T307 Archived clients can be found and reactivated.** Built
+  2026-12-23, after a teacher could not find one returning student and
+  another's sign-up was refused ten times as a duplicate of an archived
+  account the search could not see. Archived matches list under the
+  active ones with a Reactivate button (walk-in search, attach modal,
+  guest picker), and the duplicate decision offers the archived account.
+  Driven end to end against a fake Mindbody (search, reactivate, book;
+  refused sign-up, reactivate, waiver, book, check in). Owed: the first
+  real `Active: true` write on site 471 (Mindbody's `Test: true` accepted
+  it on the dummy client; nobody has watched it wake an archived one).
 - [ ] **T237 Hardware day.** Buy and pair the Terminal, the production
   token, `POS_READER_LIVE=true`. **Never `POS_WRITE_CLIENT_IDS` while the
   studio is open**: it suppresses every write for every other client,

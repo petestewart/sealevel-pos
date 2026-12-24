@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { actorFallbackLine } from "./actornote";
+import ArchivedRows, { NO_ARCHIVED, type ArchivedState } from "./ArchivedRows";
 import { Hit } from "./Hit";
 
 /**
@@ -127,6 +128,13 @@ interface Props {
   /** A tap on a row: the page gates the waiver and then sets `selected`. */
   onPick: (pick: GuestPick) => void;
   onUnpick: () => void;
+  /** T307: make an archived person active again. The page owns the call,
+   *  its one-at-a-time lock and what it said; answers null when it did
+   *  not happen. */
+  onReactivate: (person: GuestPerson) => Promise<GuestPerson | null>;
+  reactivating: string | null;
+  reactivateMsg: Record<string, string>;
+  alertText: (text: string) => string;
   onNewClient: (first: string, last: string) => void;
   /** True while the waiver dialog or the sign-up form sits on top: this
    *  modal's Escape and scrim stand down so the top layer peels first. */
@@ -230,6 +238,10 @@ export default function GuestModal({
   selected,
   onPick,
   onUnpick,
+  onReactivate,
+  reactivating,
+  reactivateMsg,
+  alertText,
   onNewClient,
   layerAbove,
   suppressionReason,
@@ -241,6 +253,9 @@ export default function GuestModal({
   const [query, setQuery] = useState("");
   const [searched, setSearched] = useState("");
   const [results, setResults] = useState<GuestPerson[]>([]);
+  /** T307: the archived accounts the submitted search matched. */
+  const [archived, setArchived] =
+    useState<ArchivedState<GuestPerson>>(NO_ARCHIVED);
   const [searching, setSearching] = useState(false);
   const [searchMsg, setSearchMsg] = useState<string | null>(null);
   const searchAbort = useRef<AbortController | null>(null);
@@ -366,6 +381,7 @@ export default function GuestModal({
     searchAbort.current = ac;
     setSearching(true);
     setSearchMsg(null);
+    setArchived(NO_ARCHIVED);
     fetch(`/api/search?q=${encodeURIComponent(q)}&limit=${searchLimit}`, {
       signal: ac.signal,
     })
@@ -375,6 +391,27 @@ export default function GuestModal({
         if (ac.signal.aborted) return;
         setResults(Array.isArray(body?.results) ? body.results : []);
         setSearched(q);
+        /* T307: this list does not page, so the archived are asked for
+         * as soon as the active have answered. */
+        setArchived({ ...NO_ARCHIVED, loading: true });
+        fetch(`/api/search?archived=1&q=${encodeURIComponent(q)}`, {
+          signal: ac.signal,
+        })
+          .then(async (r2) => {
+            const a = await r2.json();
+            if (!r2.ok) throw new Error(a?.error ?? `HTTP ${r2.status}`);
+            if (ac.signal.aborted) return;
+            setArchived({
+              loading: false,
+              failed: false,
+              people: Array.isArray(a.results) ? a.results : [],
+              more: typeof a.more === "number" ? a.more : 0,
+            });
+          })
+          .catch(() => {
+            if (ac.signal.aborted) return;
+            setArchived({ ...NO_ARCHIVED, failed: true });
+          });
       })
       .catch((e) => {
         if (ac.signal.aborted) return;
@@ -383,6 +420,17 @@ export default function GuestModal({
       .finally(() => {
         if (!ac.signal.aborted) setSearching(false);
       });
+  };
+
+  const reactivateGuest = async (person: GuestPerson) => {
+    const search = searchAbort.current;
+    const client = await onReactivate(person);
+    if (client === null || searchAbort.current !== search) return;
+    setArchived((a) => ({
+      ...a,
+      people: a.people.filter((p) => p.id !== client.id),
+    }));
+    setResults((rows) => [client, ...rows.filter((r) => r.id !== client.id)]);
   };
 
   /* The rows. In class first: unpaid bookings (a guest who signed up
@@ -868,6 +916,7 @@ export default function GuestModal({
                       searchAbort.current?.abort();
                       setQuery("");
                       setResults([]);
+                      setArchived(NO_ARCHIVED);
                       setSearched("");
                       setSearchMsg(null);
                       setSearching(false);
@@ -904,9 +953,26 @@ export default function GuestModal({
                 </li>
               ) : null}
               {fromSearch.map((r) => row(r, `search-${r.person.id}`))}
-              {searched && !searching && fromSearch.length === 0 ? (
-                <li className="guest-empty muted">Nobody else matched.</li>
+              {searched &&
+              !searching &&
+              !archived.loading &&
+              fromSearch.length === 0 ? (
+                <li className="guest-empty muted">
+                  {archived.people.length > 0
+                    ? "No active account matches."
+                    : "Nobody else matched."}
+                </li>
               ) : null}
+              {searching ? null : (
+                <ArchivedRows
+                  state={archived}
+                  q={searched}
+                  busyId={reactivating}
+                  messages={reactivateMsg}
+                  alertText={alertText}
+                  onReactivate={(p) => void reactivateGuest(p)}
+                />
+              )}
             </ul>
             <div className="modal-actions new-client-actions">
               <button

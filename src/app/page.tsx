@@ -50,6 +50,7 @@ import {
 } from "./ClientProfileCard";
 import StaffModal, { type Teacher } from "./StaffModal";
 import PinModal from "./PinModal";
+import ArchivedRows, { NO_ARCHIVED, type ArchivedState } from "./ArchivedRows";
 import DuplicateModal, { type DuplicateMatch } from "./DuplicateModal";
 import NewClientModal from "./NewClientModal";
 import SignupTray, { ago as signupAgo } from "./SignupTray";
@@ -1147,6 +1148,17 @@ function FrontDesk({
   const [entries, setEntries] = useState<RosterEntry[]>([]);
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<SearchResult[]>([]);
+  /** T307: the archived accounts the same query matched, asked for once
+   *  the active list has run out and drawn under it. */
+  const [archived, setArchived] =
+    useState<ArchivedState<SearchResult>>(NO_ARCHIVED);
+  /** T307: the one reactivation in flight, whichever list it came from,
+   *  and what the last one said, by client id. */
+  const [reactivating, setReactivating] = useState<string | null>(null);
+  const reactivateLock = useRef(false);
+  const [reactivateMsg, setReactivateMsg] = useState<Record<string, string>>(
+    {},
+  );
   /** T204: the people who signed themselves up on the customer screen
    *  and match the typed query. They are not in Mindbody yet, so
    *  Mindbody's own search cannot find them; the server merges them
@@ -3019,6 +3031,8 @@ function FrontDesk({
       if (first) {
         setSearching(true);
         setSearchMore(false);
+        setArchived(NO_ARCHIVED);
+        setReactivateMsg({});
       } else setSearchMore(true);
       fetch(
         `/api/search?q=${encodeURIComponent(q)}&limit=${limit}` +
@@ -3057,12 +3071,34 @@ function FrontDesk({
             });
             if (first) setFoundFor(q);
             const next = offset + page.length;
-            setSearchPage({
-              offset: next,
-              total,
-              done:
-                page.length < limit || (total !== null && next >= total),
-            });
+            const done =
+              page.length < limit || (total !== null && next >= total);
+            setSearchPage({ offset: next, total, done });
+            /* T307: nobody active is left to list, so now the archived.
+             * One more metered call, and never while there are active
+             * people still to scroll to. On this page's own controller,
+             * so whatever ends the search ends this too. */
+            if (done) {
+              setArchived({ ...NO_ARCHIVED, loading: true });
+              fetch(`/api/search?archived=1&q=${encodeURIComponent(q)}`, {
+                signal: ctl.signal,
+              })
+                .then(async (r) => {
+                  const a = await r.json();
+                  if (!r.ok) throw new Error(a?.error ?? `HTTP ${r.status}`);
+                  if (ctl.signal.aborted) return;
+                  setArchived({
+                    loading: false,
+                    failed: false,
+                    people: Array.isArray(a.results) ? a.results : [],
+                    more: typeof a.more === "number" ? a.more : 0,
+                  });
+                })
+                .catch(() => {
+                  if (ctl.signal.aborted) return;
+                  setArchived({ ...NO_ARCHIVED, failed: true });
+                });
+            }
           };
           /* T81: never swap the rows under a finger. A page landing
            * while a row is pressed, or within 150ms of the press, waits
@@ -3165,10 +3201,87 @@ function FrontDesk({
     setSearching(false);
     setSearchMore(false);
     setFound([]);
+    setArchived(NO_ARCHIVED);
+    setReactivateMsg({});
     setSearchTitle("");
     setSearchError(null);
     setSearchPage({ offset: 0, total: null, done: true });
   }, []);
+
+  /**
+   * T307: the Reactivate tap, for the search and the guest picker both.
+   * It makes the account active and does nothing else: the person comes
+   * back as an ordinary result, and adding, attaching or picking them is
+   * the ordinary tap with the ordinary gates (the waiver, a full class).
+   * One at a time; answers the active client, or null with the reason
+   * left on the row.
+   */
+  const reactivate = useCallback(
+    async (person: SearchResult): Promise<SearchResult | null> => {
+      if (reactivateLock.current) return null;
+      reactivateLock.current = true;
+      setReactivating(person.id);
+      const say = (text: string) =>
+        setReactivateMsg((m) => ({ ...m, [person.id]: text }));
+      setReactivateMsg((m) => {
+        const { [person.id]: _drop, ...rest } = m;
+        return rest;
+      });
+      try {
+        const res = await fetch("/api/client-reactivate", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            clientId: person.id,
+            mindbodyId: person.mindbodyId,
+          }),
+        });
+        const body = await res.json().catch(() => null);
+        noteActor(body);
+        if (!res.ok || body?.ok !== true) {
+          say(
+            typeof body?.error === "string" && body.error
+              ? body.error
+              : `Mindbody did not accept it (HTTP ${res.status}).`,
+          );
+          return null;
+        }
+        if (body.suppressed) {
+          say(
+            body.suppressed === "dry-run"
+              ? "Dry run: nothing was sent to Mindbody."
+              : "Write guard: this client is not in POS_WRITE_CLIENT_IDS.",
+          );
+          return null;
+        }
+        return body.client as SearchResult;
+      } catch (err) {
+        say(err instanceof Error ? err.message : String(err));
+        return null;
+      } finally {
+        reactivateLock.current = false;
+        setReactivating(null);
+      }
+    },
+    [noteActor],
+  );
+
+  /** T307: the search's own Reactivate: the row moves up into the
+   *  results. Only while the search it was tapped in is still the one on
+   *  screen; the account is active either way and any search finds it. */
+  const reactivateFound = useCallback(
+    async (person: SearchResult) => {
+      const search = searchAbort.current;
+      const client = await reactivate(person);
+      if (client === null || searchAbort.current !== search) return;
+      setArchived((a) => ({
+        ...a,
+        people: a.people.filter((p) => p.id !== client.id),
+      }));
+      setFound((rows) => [client, ...rows.filter((r) => r.id !== client.id)]);
+    },
+    [reactivate],
+  );
 
   /** A NEW search for `q`, page one: the state reset every search shares,
    *  whichever control fired it (Enter, the Search button, the attach
@@ -6189,6 +6302,7 @@ function FrontDesk({
                       typeof body.match.phone === "string" && body.match.phone
                         ? body.match.phone
                         : null,
+                    archived: body.match.archived === true,
                   }
                 : null;
             setSignupMatch((m) => ({ ...m, [id]: match }));
@@ -8580,6 +8694,18 @@ function FrontDesk({
    * email and phone line instead, since duplicate names are real. The
    * chip sits in its own grid column so the chips line up down the list.
    */
+  /** T307: the archived half of the search, for whichever list is up. */
+  const archivedRows = (
+    <ArchivedRows
+      state={archived}
+      q={foundFor}
+      busyId={reactivating}
+      messages={reactivateMsg}
+      alertText={stripSignatures}
+      onReactivate={(p) => void reactivateFound(p)}
+    />
+  );
+
   const attachRowItem = ({ client, status }: AttachRow) => {
     /* Search rows carry the contact line whether or not they also
      * happen to be on the picked roster; class rows never do. */
@@ -9931,6 +10057,10 @@ function FrontDesk({
           selected={guestPick}
           onPick={pickGuest}
           onUnpick={() => setGuestPick(null)}
+          onReactivate={reactivate}
+          reactivating={reactivating}
+          reactivateMsg={reactivateMsg}
+          alertText={stripSignatures}
           onNewClient={(first, last) =>
             setNewClient({ first, last, for: "guest" })
           }
@@ -10281,8 +10411,13 @@ function FrontDesk({
                         : null
                     : searchError
                       ? null
-                      : searched && !searching && rows.length === 0
-                        ? "Nobody found. Check the spelling, or try fewer letters."
+                      : searched &&
+                          !searching &&
+                          !archived.loading &&
+                          rows.length === 0
+                        ? archived.people.length > 0
+                          ? "No active account matches. Reactivate an archived one below."
+                          : "Nobody found. Check the spelling, or try fewer letters."
                         : !searched && !searching
                           ? attachSearchHint(config)
                           : null;
@@ -10379,6 +10514,9 @@ function FrontDesk({
                             ) : null}
                           </div>
                         ) : null}
+                        {!inClass && !searching ? (
+                          <ul className="roster">{archivedRows}</ul>
+                        ) : null}
                       </div>
                     </div>
                   );
@@ -10449,12 +10587,17 @@ function FrontDesk({
             !searchError &&
             searchTitle &&
             shownResults.length === 0 &&
+            /* T307: not "nobody" until the archived have been asked. */
+            !archived.loading &&
             /* T204: a pending sign-up IS somebody found. */
             foundSignups.length === 0 ? (
               <>
                 <p className="muted">
-                  Nobody found. Check the spelling, or try fewer letters.
+                  {archived.people.length > 0
+                    ? "No active account matches. If they are listed below, reactivate them instead of making a new client."
+                    : "Nobody found. Check the spelling, or try fewer letters."}
                 </p>
+                <ul className="roster archived-list">{archivedRows}</ul>
                 {/* T59b: the person standing there may simply not exist
                     yet. The form prefills from the search when it looked
                     like a name (two words, no digits or @). Booking mode
@@ -10853,8 +10996,12 @@ function FrontDesk({
                       ) : null}
                     </li>
                   ) : null}
+                  {searching ? null : archivedRows}
                 </ul>
               </>
+            ) : !searching && (archived.loading || foundSignups.length > 0) ? (
+              /* T307: nobody active to sit under. */
+              <ul className="roster archived-list">{archivedRows}</ul>
             ) : null}
             </div>
             ) : null}

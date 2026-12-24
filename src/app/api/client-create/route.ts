@@ -15,6 +15,7 @@ import {
   findExistingClient,
   isDuplicateClientError,
   matchFields,
+  reactivateClient,
   readTextOptInStuck,
   requiredClientFields,
   type NewClientInput,
@@ -387,8 +388,12 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "Mindbody already has a client with this name and email. " +
-            "Search for them instead.",
+            found?.archived === true
+              ? "Mindbody already has a client with this name and email, " +
+                "but their account is archived. Search for them and tap " +
+                "Reactivate."
+              : "Mindbody already has a client with this name and email. " +
+                "Search for them instead.",
           duplicate: true,
           match: found === null ? null : matchFields(found),
         },
@@ -533,6 +538,17 @@ async function useExisting(payload: any, session: StaffSession | null) {
         { status: 409 },
       );
     }
+    /* T307: an archived match is made active first, on the same tap and
+     * under the same teacher: the button said so. A refusal throws, and
+     * nothing after it runs, so the sign-up stays waiting; a retry finds
+     * them active and goes straight to the waiver. A suppressed one
+     * carries on, since the waiver below is suppressed the same way and
+     * says so itself. */
+    const woken = match.archived
+      ? await runAsActor(session, "/api/client-create", (actor) =>
+          reactivateClient(match.id, match.mindbodyId, actor),
+        )
+      : null;
     /* The notes the search row carried, which since main's T116 only
      * decide whether the receipt's record says they differed: the
      * finalisation reads Mindbody's own notes at the moment it appends. */
@@ -557,9 +573,12 @@ async function useExisting(payload: any, session: StaffSession | null) {
       ok: true,
       clientId,
       existing: true,
-      client:
-        waiver.notes === null ? match : { ...match, notes: waiver.notes },
+      client: {
+        ...(woken?.result.client ?? match),
+        ...(waiver.notes === null ? {} : { notes: waiver.notes }),
+      },
       suppressed: null,
+      reactivated: woken !== null && woken.result.suppressed === null,
       waiver: {
         signed: true,
         agreed: waiver.agreed,
@@ -570,6 +589,7 @@ async function useExisting(payload: any, session: StaffSession | null) {
         receiptReason: waiver.receiptReason,
         signatureSha256: waiver.signatureSha256,
       },
+      ...(woken === null ? {} : actorFields(woken)),
       ...actorFields(waiver.run),
     });
   } catch (err) {

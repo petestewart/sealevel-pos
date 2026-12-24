@@ -9689,6 +9689,63 @@ button.display-mark-row {
   color: var(--muted);
 }
 
+/* T307: the archived matches under a search's results. Quieter than a
+ * result row, and with a button rather than a row tap: nothing here adds
+ * anybody to a class. */
+.archived-head,
+.archived-line {
+  padding: 12px 20px;
+  font-size: 16px;
+  color: var(--muted);
+}
+
+.archived-head {
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+  font-weight: 600;
+}
+
+.archived-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 72px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.archived-who {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.archived-go {
+  flex: 0 0 auto;
+  min-width: 132px;
+  height: 48px;
+  padding: 0 16px;
+  border: 2px solid var(--accent);
+  border-radius: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.archived-go:active:not(:disabled) {
+  background: var(--accent-bg);
+}
+
+.archived-go:disabled {
+  opacity: 0.5;
+}
+
+.archived-list {
+  flex: 0 0 auto;
+}
+
 /* T213: the roster refresh sits at the class group's right end, so its
  * hairline is on the left, the mirror of the day control's. It spins
  * while the roster read is out. */

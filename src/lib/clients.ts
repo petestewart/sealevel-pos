@@ -367,6 +367,9 @@ export interface SearchResult {
   notes: string | null;
   /** Mindbody's numeric `UniqueId`, for staff web app links. */
   mindbodyId: number | null;
+  /** T307: `Active` is false. Only ever true on a row that asked for
+   *  archived people; Mindbody leaves them out otherwise. */
+  archived: boolean;
 }
 
 export interface SearchResponse {
@@ -475,7 +478,127 @@ function resultOf(row: any): SearchResult | null {
         ? row.Notes.trim()
         : null,
     mindbodyId: typeof row?.UniqueId === "number" ? row.UniqueId : null,
+    archived: row?.Active === false,
   };
+}
+
+/** T307: the most archived matches one search lists. Past it the answer
+ *  says how many more there are and the teacher types more letters. */
+const ARCHIVED_SHOWN = 25;
+/** Mindbody's largest page. */
+const ARCHIVED_PAGE = 200;
+
+/**
+ * T307: the ARCHIVED clients a query matches, and only those.
+ *
+ * `/client/clients` leaves inactive records out unless `includeInactive`
+ * is sent (client.yml:1362), and about 50 thousand of site 471's 64
+ * thousand are inactive, so a student back after a few years was simply
+ * not there. Mindbody has no "inactive only" filter: this asks for
+ * everybody and drops the active, which the ordinary search has already
+ * listed. A separate call rather than a flag on `search`, because mixed
+ * in they would bury the active people a teacher nearly always wants
+ * ("fran": 54 active, 206 archived); the browser asks for it once the
+ * active list has run out, so the results a teacher is waiting for are
+ * never held up by it.
+ *
+ * `more` counts the matches not listed. Past Mindbody's page of 200 it
+ * may include an active person or two, which is close enough for a line
+ * that says to type more letters.
+ */
+export async function searchArchived(
+  query: string,
+): Promise<{ results: SearchResult[]; more: number }> {
+  const q = query.trim();
+  if (q.length < 2) return { results: [], more: 0 };
+  const body = await mindbody(
+    `/client/clients?searchText=${encodeURIComponent(q)}` +
+      `&includeInactive=true&limit=${ARCHIVED_PAGE}`,
+  );
+  const rows: any[] = body?.Clients ?? [];
+  const archived = rows
+    .map(resultOf)
+    .filter((r): r is SearchResult => r !== null && r.archived);
+  const total = body?.PaginationResponse?.TotalResults;
+  const unread =
+    typeof total === "number" && Number.isFinite(total)
+      ? Math.max(0, total - rows.length)
+      : 0;
+  const results = archived.slice(0, ARCHIVED_SHOWN);
+  return { results, more: archived.length - results.length + unread };
+}
+
+/**
+ * T307: make an archived client active again: `Active: true` through
+ * T116's audited `updateclient`, and nothing else on the record.
+ *
+ * The record is read first. An id two records share is refused rather
+ * than guessed at (T114: `updateclient` takes the `Id` alone, so the
+ * wrong one could be the one woken), and a client who is already active
+ * is answered as they are with nothing written, which is also what a
+ * second tap or a second iPad gets. Success is Mindbody SAYING the
+ * client is active, on the write's own answer or on a read after it.
+ */
+export async function reactivateClient(
+  clientId: string,
+  uniqueId: number | null,
+  actor?: Actor | null,
+): Promise<{
+  client: SearchResult;
+  suppressed: "dry-run" | "write-guard" | null;
+}> {
+  const read = async () => {
+    const body = await mindbody(
+      `/client/clients?clientIds=${encodeURIComponent(clientId)}` +
+        `&includeInactive=true&limit=${CLIENT_ID_READ_LIMIT}`,
+    );
+    const total = body?.PaginationResponse?.TotalResults;
+    const pick = pickClientRecord<any>(
+      body?.Clients ?? [],
+      clientId,
+      uniqueId,
+      typeof total === "number" ? total : null,
+    );
+    logClientPick("client-reactivate", clientId, uniqueId, pick);
+    if (pick.records > 1) {
+      throw new Error(
+        `Nothing was changed. ${ambiguousClientMessage(clientId, pick.records)}`,
+      );
+    }
+    const client = pick.row ? resultOf(pick.row) : null;
+    if (client === null) {
+      throw new Error("Mindbody could not find that client.");
+    }
+    return client;
+  };
+
+  const before = await read();
+  if (!before.archived) return { client: before, suppressed: null };
+  const res = await updateClientAudited({
+    kind: "reactivate",
+    clientId,
+    fields: { Active: true },
+    actor: actor ?? null,
+    uniqueId: before.mindbodyId,
+    before: {
+      ok: true,
+      uniqueId: before.mindbodyId,
+      values: { Active: false },
+    },
+  });
+  if (res?.DryRun) return { client: before, suppressed: "dry-run" };
+  if (res?.WriteSuppressed) return { client: before, suppressed: "write-guard" };
+  if (res?.Client?.Active === true) {
+    return { client: { ...before, archived: false }, suppressed: null };
+  }
+  const after = await read();
+  if (after.archived) {
+    throw new Error(
+      "Mindbody took the change but still shows them as archived. " +
+        "Reactivate them in Mindbody.",
+    );
+  }
+  return { client: after, suppressed: null };
 }
 
 /**
@@ -756,17 +879,31 @@ export async function findExistingClient(input: {
   const query = (input.email ?? "").trim() || whole;
   if (query.length < 2) return null;
   try {
-    const answer = await search(query, 10);
-    const rows = answer.results;
+    /* T307: archived people INCLUDED. Mindbody's duplicate rule counts
+     * them and its search leaves them out, so a student back after four
+     * years was refused as a duplicate of nobody, ten times over, with
+     * no way forward on the screen (Frances Hansot, 2026-12-23). An
+     * active account still wins over an archived one. */
+    const body = await mindbody(
+      `/client/clients?searchText=${encodeURIComponent(query)}` +
+        `&includeInactive=true&limit=50`,
+    );
+    const all = ((body?.Clients ?? []) as unknown[])
+      .map(resultOf)
+      .filter((r): r is SearchResult => r !== null);
+    const active = all.filter((r) => !r.archived);
+    const archived = all.filter((r) => r.archived);
     const same = (a: string | null, b: string | null) =>
       (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
-    const exact = rows.find(
-      (r) =>
-        same(r.name, whole) &&
-        (input.email === null ? true : same(r.email, input.email)),
-    );
-    if (exact) return exact;
-    return rows.length === 1 ? (rows[0] ?? null) : null;
+    const exact = (r: SearchResult) =>
+      same(r.name, whole) &&
+      (input.email === null ? true : same(r.email, input.email));
+    const hit = active.find(exact) ?? archived.find(exact);
+    if (hit) return hit;
+    if (active.length === 1) return active[0] ?? null;
+    return active.length === 0 && archived.length === 1
+      ? (archived[0] ?? null)
+      : null;
   } catch {
     return null;
   }
@@ -781,6 +918,7 @@ export function matchFields(row: SearchResult): {
   lastName: string;
   email: string | null;
   phone: string | null;
+  archived: boolean;
 } {
   const parts = row.name.trim().split(/\s+/);
   const firstName = parts.length > 1 ? (parts[0] ?? "") : row.name.trim();
@@ -791,5 +929,6 @@ export function matchFields(row: SearchResult): {
     lastName,
     email: row.email,
     phone: row.phone,
+    archived: row.archived,
   };
 }

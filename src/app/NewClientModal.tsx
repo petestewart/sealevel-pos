@@ -298,6 +298,7 @@ export default function NewClientModal({
                     typeof body.match.phone === "string" && body.match.phone
                       ? body.match.phone
                       : null,
+                  archived: body.match.archived === true,
                 }
               : null;
           /* Null match included (T208 review): the decision names what

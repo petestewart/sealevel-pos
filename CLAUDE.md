@@ -1454,6 +1454,26 @@ a waiver, a ticket approval or a contract is refused with a 404 and
 nothing spent, because taking one of those off the screen from under a
 student is not what Clear is for.
 
+**Archived people are found, and one tap makes them active** (T307,
+2026-12-23: a teacher could not find Evan Sadler, and Frances Hansot's
+sign-up was refused as a duplicate of an account the screen could not
+name). Mindbody's `/client/clients` leaves inactive records out unless
+`includeInactive=true` is sent, its DUPLICATE rule counts them anyway,
+and about 50 thousand of site 471's 64 thousand records are inactive.
+So once a search's active list has run out, the browser asks
+`/api/search?archived=1` (one more metered call, never holding up the
+active results) and `ArchivedRows` lists up to 25 under them, in the
+walk-in search, the attach modal and the guest picker, red alert
+included. **An archived row never books, attaches or picks**: its one
+button posts `/api/client-reactivate`, which writes `Active: true` and
+nothing else through T116's audit (kind `reactivate`), and the person
+moves up into the ordinary rows with the ordinary gates. An id two
+records share is refused, and somebody already active is answered with
+nothing written. `findExistingClient` includes archived people, an
+active exact match first, so the T208 decision names them, says they are
+archived, and its button becomes "Reactivate and use their account":
+`useExisting` reactivates, then files the waiver.
+
 **In review mode the tap is the only difference** (T208). The tray
 heading reads "Waiting for your review", the form is titled "Review
 sign-up" with a line under it and a button that names what the tap will
