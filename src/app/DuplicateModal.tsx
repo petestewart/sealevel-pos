@@ -145,8 +145,7 @@ export default function DuplicateModal(props: {
         </div>
         {match?.archived === true ? (
           <p className="reason-sub">
-            Their account is archived, which is why a search does not show
-            it. Using it makes it active again.
+            Their account is archived. Using it makes it active again.
           </p>
         ) : null}
         <p className="reason-sub">
