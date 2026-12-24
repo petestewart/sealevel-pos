@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { requireSession } from "@/lib/auth";
 
-import { search } from "@/lib/clients";
+import { search, searchArchived } from "@/lib/clients";
 import { pendingSignups } from "@/lib/display";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +18,11 @@ export async function GET(request: Request) {
    * the only caller is our own modal. */
   const offset = Number(params.get("offset") ?? 0);
   try {
+    /* T307: the archived half, its own request, so the active results
+     * never wait for it. */
+    if (params.get("archived") === "1") {
+      return NextResponse.json(await searchArchived(q));
+    }
     const answer = await search(
       q,
       Number.isFinite(limit) ? limit : 12,

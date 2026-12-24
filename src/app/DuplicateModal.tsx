@@ -2,6 +2,8 @@
 
 import { useEffect } from "react";
 
+import { stripSignatures } from "@/lib/notesig";
+
 /**
  * T208: "We think this client already exists".
  *
@@ -34,6 +36,10 @@ export interface DuplicateMatch {
   lastName: string;
   email: string | null;
   phone: string | null;
+  /** T307: the account is archived, so using it makes it active again. */
+  archived?: boolean;
+  redAlert?: string | null;
+  yellowAlert?: string | null;
 }
 
 function CloseIcon() {
@@ -133,12 +139,27 @@ export default function DuplicateModal(props: {
             </div>
           ) : (
             person("Mindbody has", {
-              name: `${match.firstName} ${match.lastName}`.trim(),
+              name:
+                `${match.firstName} ${match.lastName}`.trim() +
+                (match.archived === true ? " (archived)" : ""),
               email: match.email,
               phone: match.phone,
             })
           )}
         </div>
+        {match?.redAlert ? (
+          <p className="note" role="alert">
+            Alert: {stripSignatures(match.redAlert)}
+          </p>
+        ) : null}
+        {match?.yellowAlert ? (
+          <p className="reason-sub">Note: {stripSignatures(match.yellowAlert)}</p>
+        ) : null}
+        {match?.archived === true ? (
+          <p className="reason-sub">
+            Their account is archived. Using it makes it active again.
+          </p>
+        ) : null}
         <p className="reason-sub">
           Mindbody refuses a second account with the same name and email, so
           creating a new one means changing one of them first.
@@ -166,7 +187,11 @@ export default function DuplicateModal(props: {
                 <span className="spinner" aria-label="working" /> Working
               </>
             ) : (
-              "Use their existing account"
+              match?.archived === true ? (
+                "Reactivate and use their account"
+              ) : (
+                "Use their existing account"
+              )
             )}
           </button>
         </div>

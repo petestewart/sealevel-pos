@@ -73,7 +73,9 @@ export type ClientWriteKind =
   /** The waiver receipt appended to Notes after a release. */
   | "waiver-receipt"
   /** T62's signed Notes entry, the Formula Note fallback. */
-  | "notes-append";
+  | "notes-append"
+  /** T307's archived client made active again. */
+  | "reactivate";
 
 export type ClientWriteOutcome =
   | "sent"
@@ -155,7 +157,8 @@ export type AuditedField =
   | "SendAccountEmails"
   | "SendPromotionalEmails"
   | "SendScheduleEmails"
-  | "LiabilityRelease";
+  | "LiabilityRelease"
+  | "Active";
 
 export type ClientBefore =
   | {
@@ -262,6 +265,7 @@ const TEXT_OR_FLAG: ReadonlySet<string> = new Set<AuditedField>([
   "SendPromotionalEmails",
   "SendScheduleEmails",
   "LiabilityRelease",
+  "Active",
 ]);
 
 /** Text as it goes into the record: a note could hold a card number a
