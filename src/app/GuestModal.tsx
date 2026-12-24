@@ -3,7 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 
 import { actorFallbackLine } from "./actornote";
-import ArchivedRows, { NO_ARCHIVED, type ArchivedState } from "./ArchivedRows";
+import ArchivedRows, {
+  NO_ARCHIVED,
+  showClientRow,
+  type ArchivedState,
+} from "./ArchivedRows";
 import { Hit } from "./Hit";
 
 /**
@@ -426,11 +430,14 @@ export default function GuestModal({
     const search = searchAbort.current;
     const client = await onReactivate(person);
     if (client === null || searchAbort.current !== search) return;
+    /* The X aborts without starting another search. */
+    if (search?.signal.aborted) return;
     setArchived((a) => ({
       ...a,
       people: a.people.filter((p) => p.id !== client.id),
     }));
-    setResults((rows) => [client, ...rows.filter((r) => r.id !== client.id)]);
+    setResults((rows) => [...rows.filter((r) => r.id !== client.id), client]);
+    showClientRow(client.id);
   };
 
   /* The rows. In class first: unpaid bookings (a guest who signed up
@@ -740,13 +747,15 @@ export default function GuestModal({
     const note = caution(pick);
     const contact = contactLine(pick.person);
     return (
-      <li key={key}>
+      <li key={key} data-client={pick.person.id}>
         <div
           className="rrow rrow-tap"
           role="button"
           tabIndex={0}
           aria-label={`Pick ${pick.person.name} as the guest`}
-          onClick={() => onPick(pick)}
+          onClick={() => {
+            if (reactivating === null) onPick(pick);
+          }}
           onKeyDown={(e) => {
             if (e.target !== e.currentTarget) return;
             if (e.key === "Enter" || e.key === " ") {

@@ -299,6 +299,14 @@ export default function NewClientModal({
                       ? body.match.phone
                       : null,
                   archived: body.match.archived === true,
+                  redAlert:
+                    typeof body.match.redAlert === "string"
+                      ? body.match.redAlert
+                      : null,
+                  yellowAlert:
+                    typeof body.match.yellowAlert === "string"
+                      ? body.match.yellowAlert
+                      : null,
                 }
               : null;
           /* Null match included (T208 review): the decision names what

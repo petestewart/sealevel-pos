@@ -389,9 +389,9 @@ export async function POST(request: Request) {
         {
           error:
             found?.archived === true
-              ? "Mindbody already has a client with this name and email, " +
-                "but their account is archived. Search for them and tap " +
-                "Reactivate."
+              ? "Mindbody already has a client with this name and email: " +
+                `it looks like ${found.name}, whose account is archived. ` +
+                "Search for them and tap Reactivate."
               : "Mindbody already has a client with this name and email. " +
                 "Search for them instead.",
           duplicate: true,

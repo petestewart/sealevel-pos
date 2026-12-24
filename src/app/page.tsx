@@ -50,7 +50,11 @@ import {
 } from "./ClientProfileCard";
 import StaffModal, { type Teacher } from "./StaffModal";
 import PinModal from "./PinModal";
-import ArchivedRows, { NO_ARCHIVED, type ArchivedState } from "./ArchivedRows";
+import ArchivedRows, {
+  NO_ARCHIVED,
+  showClientRow,
+  type ArchivedState,
+} from "./ArchivedRows";
 import DuplicateModal, { type DuplicateMatch } from "./DuplicateModal";
 import NewClientModal from "./NewClientModal";
 import SignupTray, { ago as signupAgo } from "./SignupTray";
@@ -3221,6 +3225,7 @@ function FrontDesk({
       if (reactivateLock.current) return null;
       reactivateLock.current = true;
       setReactivating(person.id);
+      let woke = false;
       const say = (text: string) =>
         setReactivateMsg((m) => ({ ...m, [person.id]: text }));
       setReactivateMsg((m) => {
@@ -3254,31 +3259,51 @@ function FrontDesk({
           );
           return null;
         }
+        woke = true;
         return body.client as SearchResult;
       } catch (err) {
         say(err instanceof Error ? err.message : String(err));
         return null;
       } finally {
-        reactivateLock.current = false;
-        setReactivating(null);
+        /* The rows are about to change, so every row in these lists stays
+         * deaf a moment longer: a second tap meant for this person must
+         * not reactivate, book or attach whoever is under it now. */
+        const release = () => {
+          reactivateLock.current = false;
+          setReactivating(null);
+        };
+        if (woke) setTimeout(release, 700);
+        else release();
       }
     },
     [noteActor],
   );
 
   /** T307: the search's own Reactivate: the row moves up into the
-   *  results. Only while the search it was tapped in is still the one on
+   *  active results. Only while the search it was tapped in is still the one on
    *  screen; the account is active either way and any search finds it. */
   const reactivateFound = useCallback(
     async (person: SearchResult) => {
       const search = searchAbort.current;
       const client = await reactivate(person);
-      if (client === null || searchAbort.current !== search) return;
-      setArchived((a) => ({
-        ...a,
-        people: a.people.filter((p) => p.id !== client.id),
-      }));
-      setFound((rows) => [client, ...rows.filter((r) => r.id !== client.id)]);
+      if (client === null) return;
+      const move = () => {
+        if (searchAbort.current !== search) return;
+        setArchived((a) => ({
+          ...a,
+          people: a.people.filter((p) => p.id !== client.id),
+        }));
+        /* LAST of the active, right above where they were: no active row
+         * moves. */
+        setFound((rows) => [
+          ...rows.filter((r) => r.id !== client.id),
+          client,
+        ]);
+        showClientRow(client.id);
+      };
+      /* T81's rule: never under a press. */
+      if (listTapGuard.current.down) listTapGuard.current.deferred = move;
+      else move();
     },
     [reactivate],
   );
@@ -5648,7 +5673,7 @@ function FrontDesk({
     (client: SearchResult) => {
       /* Same single-flight rule as bookWalkIn: any booking in flight
        * blocks every other row's tap, not just this client's. */
-      if (bookingIds.length > 0) return;
+      if (bookingIds.length > 0 || reactivateLock.current) return;
       if (client.waiverSigned === false) {
         setWaiverPrompt({ source: "walkin", client });
         return;
@@ -6303,6 +6328,14 @@ function FrontDesk({
                         ? body.match.phone
                         : null,
                     archived: body.match.archived === true,
+                    redAlert:
+                      typeof body.match.redAlert === "string"
+                        ? body.match.redAlert
+                        : null,
+                    yellowAlert:
+                      typeof body.match.yellowAlert === "string"
+                        ? body.match.yellowAlert
+                        : null,
                   }
                 : null;
             setSignupMatch((m) => ({ ...m, [id]: match }));
@@ -8711,7 +8744,10 @@ function FrontDesk({
      * happen to be on the picked roster; class rows never do. */
     const contact = attachTab === "class" ? "" : contactLine(client);
     return (
-      <li key={`attach-${client.id}-${client.mindbodyId ?? ""}`}>
+      <li
+        key={`attach-${client.id}-${client.mindbodyId ?? ""}`}
+        data-client={client.id}
+      >
         <div
           className="rrow rrow-tap"
           role="button"
@@ -8723,7 +8759,9 @@ function FrontDesk({
               ? `Buy this for ${client.name}`
               : `Attach ${client.name}`
           }
-          onClick={() => attachSaleClient(client)}
+          onClick={() => {
+            if (!reactivateLock.current) attachSaleClient(client);
+          }}
           onKeyDown={(e) => {
             if (e.target !== e.currentTarget) return;
             if (e.key === "Enter" || e.key === " ") {
@@ -10515,7 +10553,9 @@ function FrontDesk({
                           </div>
                         ) : null}
                         {!inClass && !searching ? (
-                          <ul className="roster">{archivedRows}</ul>
+                          <ul className="roster" onPointerDown={noteListTap}>
+                            {archivedRows}
+                          </ul>
                         ) : null}
                       </div>
                     </div>
@@ -10597,7 +10637,9 @@ function FrontDesk({
                     ? "No active account matches. If they are listed below, reactivate them instead of making a new client."
                     : "Nobody found. Check the spelling, or try fewer letters."}
                 </p>
-                <ul className="roster archived-list">{archivedRows}</ul>
+                <ul className="roster archived-list" onPointerDown={noteListTap}>
+                  {archivedRows}
+                </ul>
                 {/* T59b: the person standing there may simply not exist
                     yet. The form prefills from the search when it looked
                     like a name (two words, no digits or @). Booking mode
@@ -10712,7 +10754,10 @@ function FrontDesk({
                       ? `Add ${client.name} to the waitlist`
                       : `Add ${client.name} to this class`;
                     return (
-                      <li key={`walkin-${client.id}-${client.mindbodyId ?? ""}`}>
+                      <li
+                        key={`walkin-${client.id}-${client.mindbodyId ?? ""}`}
+                        data-client={client.id}
+                      >
                         {/* While ONE row's booking is in flight every
                             other row dims: the single-flight lock already
                             made them inert, this makes it visible. */}
@@ -11001,7 +11046,9 @@ function FrontDesk({
               </>
             ) : !searching && (archived.loading || foundSignups.length > 0) ? (
               /* T307: nobody active to sit under. */
-              <ul className="roster archived-list">{archivedRows}</ul>
+              <ul className="roster archived-list" onPointerDown={noteListTap}>
+                {archivedRows}
+              </ul>
             ) : null}
             </div>
             ) : null}

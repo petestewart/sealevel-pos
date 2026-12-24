@@ -2,6 +2,8 @@
 
 import { useEffect } from "react";
 
+import { stripSignatures } from "@/lib/notesig";
+
 /**
  * T208: "We think this client already exists".
  *
@@ -36,6 +38,8 @@ export interface DuplicateMatch {
   phone: string | null;
   /** T307: the account is archived, so using it makes it active again. */
   archived?: boolean;
+  redAlert?: string | null;
+  yellowAlert?: string | null;
 }
 
 function CloseIcon() {
@@ -143,6 +147,14 @@ export default function DuplicateModal(props: {
             })
           )}
         </div>
+        {match?.redAlert ? (
+          <p className="note" role="alert">
+            Alert: {stripSignatures(match.redAlert)}
+          </p>
+        ) : null}
+        {match?.yellowAlert ? (
+          <p className="reason-sub">Note: {stripSignatures(match.yellowAlert)}</p>
+        ) : null}
         {match?.archived === true ? (
           <p className="reason-sub">
             Their account is archived. Using it makes it active again.

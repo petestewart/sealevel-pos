@@ -1467,7 +1467,9 @@ walk-in search, the attach modal and the guest picker, red alert
 included. **An archived row never books, attaches or picks**: its one
 button posts `/api/client-reactivate`, which writes `Active: true` and
 nothing else through T116's audit (kind `reactivate`), and the person
-moves up into the ordinary rows with the ordinary gates. An id two
+becomes the LAST of the ordinary rows, so no active row moves, and every
+row stays deaf for 700ms after (a second tap must not land on somebody
+else). They then have the ordinary gates. An id two
 records share is refused, and somebody already active is answered with
 nothing written. `findExistingClient` includes archived people, an
 active exact match first, so the T208 decision names them, says they are

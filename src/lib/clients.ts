@@ -893,17 +893,21 @@ export async function findExistingClient(input: {
       .filter((r): r is SearchResult => r !== null);
     const active = all.filter((r) => !r.archived);
     const archived = all.filter((r) => r.archived);
-    const same = (a: string | null, b: string | null) =>
-      (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
+    const flat = (v: string | null) =>
+      (v ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+    const same = (a: string | null, b: string | null) => flat(a) === flat(b);
     const exact = (r: SearchResult) =>
       same(r.name, whole) &&
       (input.email === null ? true : same(r.email, input.email));
     const hit = active.find(exact) ?? archived.find(exact);
     if (hit) return hit;
-    if (active.length === 1) return active[0] ?? null;
-    return active.length === 0 && archived.length === 1
-      ? (archived[0] ?? null)
-      : null;
+    /* A lone row is only evidence when it is the ONLY row, archived ones
+     * counted: a family sharing an email has one active member who is not
+     * the archived one standing here. */
+    const total = body?.PaginationResponse?.TotalResults;
+    const alone =
+      all.length === 1 && !(typeof total === "number" && total > 1);
+    return alone ? (all[0] ?? null) : null;
   } catch {
     return null;
   }
@@ -919,6 +923,8 @@ export function matchFields(row: SearchResult): {
   email: string | null;
   phone: string | null;
   archived: boolean;
+  redAlert: string | null;
+  yellowAlert: string | null;
 } {
   const parts = row.name.trim().split(/\s+/);
   const firstName = parts.length > 1 ? (parts[0] ?? "") : row.name.trim();
@@ -930,5 +936,9 @@ export function matchFields(row: SearchResult): {
     email: row.email,
     phone: row.phone,
     archived: row.archived,
+    /* T307: the one tap reactivates, books and checks in, so the alert
+     * has to be on the screen that offers it. */
+    redAlert: row.redAlert,
+    yellowAlert: row.yellowAlert,
   };
 }
