@@ -6,7 +6,7 @@ import { staffDiscountFor } from "@/lib/staffdiscount";
 export const dynamic = "force-dynamic";
 
 /**
- * T306: GET ?clientId= (device session) answers whether this client holds
+ * T311: GET ?clientId= (device session) answers whether this client holds
  * a teacher or trade pass in Mindbody ("Teacher Sealevel", "Cleaning
  * Trade"), which lets the Cart screen arm their own 30% preset with no
  * PIN. `{known, mark}`: `mark` is `{kind, passName}` or null; `known`

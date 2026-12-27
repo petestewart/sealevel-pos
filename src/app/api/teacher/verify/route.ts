@@ -29,7 +29,7 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request) {
   const denied = requireSession(request);
   if (denied) return denied;
-  /* T306: the PIN names WHOEVER's it is, not only the signed-in
+  /* T311: the PIN names WHOEVER's it is, not only the signed-in
    * teacher's, but a sign-in is still required, as for every write:
    * 401 reason staff, and the gate comes back. */
   const actor = await requireActor(request);

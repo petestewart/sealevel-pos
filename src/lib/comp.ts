@@ -28,7 +28,7 @@
  *  Teacher. A row already filed with either keeps its string. */
 export const COMP_KINDS = ["trade", "damaged", "other"] as const;
 
-/** T306 (Pete: "on the discounts screen there should be Teacher and
+/** T311 (Pete: "on the discounts screen there should be Teacher and
  *  Cleaner presets. These are 30%. The reason buttons will be unneeded
  *  in this situation"): two PRESETS, each a reason and a fixed percent
  *  together. They are kinds like the chips (the record, the Notes line

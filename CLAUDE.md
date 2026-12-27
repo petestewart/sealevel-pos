@@ -109,7 +109,7 @@ not cover**, or the code would discount the fee and the counter would
 charge less than the fee it showed. Their "Fees" category (100002) is
 not covered (read live, 2026-11-24).
 
-**T306 (2026-12-02): teacher and trade clients take a 30% preset with
+**T311 (2026-12-02): teacher and trade clients take a 30% preset with
 no PIN, and any teacher's PIN works on every PIN pad.** Teacher and
 Cleaner presets in the discount dialog (comp kinds `teacher`,
 `cleaner`, 30% only); a payer holding a "Teacher..." or "...Trade" pass
@@ -117,7 +117,8 @@ in Mindbody arms their own preset with no PIN, decided again on the
 server (`src/lib/staffdiscount.ts`). The discount can be put on from
 the Cart screen too, and survives leaving pay mode. A PIN finds its
 teacher by `pin_lookup` and the token names whoever's PIN it was, so
-PINs are unique again (migration 22; a shared PIN names nobody). **T307:
+PINs are unique again (migration 22; an old shared PIN still works for
+its owner when they are the one signed in, and names nobody otherwise). **T312:
 the promotion code field is a Promo button** with a preset list
 (`app_settings.promo_presets`, drawer) and a typed code, both landing
 exactly as T220's field did.
@@ -1467,6 +1468,28 @@ a waiver, a ticket approval or a contract is refused with a 404 and
 nothing spent, because taking one of those off the screen from under a
 student is not what Clear is for.
 
+**Archived people are found, and one tap makes them active** (T307,
+2026-12-23: a teacher could not find Evan Sadler, and Frances Hansot's
+sign-up was refused as a duplicate of an account the screen could not
+name). Mindbody's `/client/clients` leaves inactive records out unless
+`includeInactive=true` is sent, its DUPLICATE rule counts them anyway,
+and about 50 thousand of site 471's 64 thousand records are inactive.
+So once a search's active list has run out, the browser asks
+`/api/search?archived=1` (one more metered call, never holding up the
+active results) and `ArchivedRows` lists up to 25 under them, in the
+walk-in search, the attach modal and the guest picker, red alert
+included. **An archived row never books, attaches or picks**: its one
+button posts `/api/client-reactivate`, which writes `Active: true` and
+nothing else through T116's audit (kind `reactivate`), and the person
+becomes the LAST of the ordinary rows, so no active row moves, and every
+row stays deaf for 700ms after (a second tap must not land on somebody
+else). They then have the ordinary gates. An id two
+records share is refused, and somebody already active is answered with
+nothing written. `findExistingClient` includes archived people, an
+active exact match first, so the T208 decision names them, says they are
+archived, and its button becomes "Reactivate and use their account":
+`useExisting` reactivates, then files the waiver.
+
 **In review mode the tap is the only difference** (T208). The tray
 heading reads "Waiting for your review", the form is titled "Review
 sign-up" with a line under it and a button that names what the tap will
@@ -1517,7 +1540,7 @@ precedent, which is why a text field here is not the typed-amount rule
 being broken). `/api/checkin`, `/api/book` and `/api/guest` take an
 optional `waiverOverride: {token, reason}`; `claimWaiverOverride` in
 `src/lib/waiverguard.ts` is the ONE place it is read, and it checks the
-shape, the `waiver` purpose (since T306 any teacher's PIN, the token
+shape, the `waiver` purpose (since T311 any teacher's PIN, the token
 naming whose it was), and spends it, all before any Mindbody call. The
 write then runs exactly as it did and the sentence is filed on the
 client the way T45/T62 file a comp's reason ("Checked in without a
@@ -1542,7 +1565,7 @@ and nowhere else**: a LIVE purchase must carry either a
 request for THIS client, contract and start day whose recorded sha256 of
 the RAW terms still matches the terms as Mindbody serves them now, or a
 `signatureOverride` token minted from the teacher's own PIN for the new
-`contract` purpose (T94's rule: the purpose; since T306 any teacher's
+`contract` purpose (T94's rule: the purpose; since T311 any teacher's
 PIN), spent once and filed on the client as a Notes line naming them. The
 `Test: true` rehearsal is exempt and unchanged. With NO display paired
 the purchase asks for the PIN every time and says so, deliberately: a

@@ -170,7 +170,7 @@ export async function GET(request: Request) {
      * screens put it in their code field; Mindbody judges it on each
      * ticket's own pricing, exactly as a typed code. */
     autoPromoCode: await activeAutoPromoCode(),
-    /* T307: the Promo button's presets, a name, a line and a code each. */
+    /* T312: the Promo button's presets, a name, a line and a code each. */
     promoPresets: (await promoPresets()).presets,
     ...(await (async () => {
       const confirm = await customerConfirmsSale();

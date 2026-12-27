@@ -1483,7 +1483,38 @@ which needs nothing afterwards.
   main) and driven again after merging main: a failed sale showed the
   hold with the charge off, Check again kept it, a reopened dialog
   showed it, Understood cleared it and the next sale stood.
-- [x] **T306 Staff discounts, the cart's Discount, any teacher's PIN,
+- [x] **T306 The customer screen installs full screen on Android.**
+  Built 2026-12-12 (Pete, moving the customer screen to a Samsung Galaxy
+  tablet: full screen with no address bar "was always the idea"). Only
+  `/display` links a web app manifest (`public/display.webmanifest`,
+  `display: "fullscreen"`, standalone as the fallback, scope and start
+  `/display`, two icons), so Chrome's "Install app" opens it with no
+  browser bars; the teacher's page links none and is unchanged. Opened
+  in a plain Chrome tab on Android instead, the first touch asks for
+  full screen. Seen served by `next dev` (the link on `/display` only,
+  `application/manifest+json`); not yet installed on the tablet.
+- [x] **T307 Archived clients can be found and reactivated.** Built
+  2026-12-23, after a teacher could not find one returning student and
+  another's sign-up was refused ten times as a duplicate of an archived
+  account the search could not see. Archived matches list under the
+  active ones with a Reactivate button (walk-in search, attach modal,
+  guest picker), and the duplicate decision offers the archived account.
+  Driven end to end against a fake Mindbody (search, reactivate, book;
+  refused sign-up, reactivate, waiver, book, check in). Owed: the first
+  real `Active: true` write on site 471 (Mindbody's `Test: true` accepted
+  it on the dummy client; nobody has watched it wake an archived one).
+- [x] **T308 An applied comp says it is not finished.** Built 2026-12-27,
+  after a comp was applied, taken for done, and lost with the ticket on a
+  reload. The dialog's last button reads "Apply comp" (or "Apply
+  discount"), and a comped ticket says "Not finished yet. Tap Finalize
+  Sale." beside that button until the sale is sent. Same day, `POS_PIN`
+  was set on production: it had been empty, so `/api/devlog` and the
+  client reads answered anybody with the address.
+- [x] **T309 A far-off pass expiry is not shown.** Built 2026-12-27. A
+  pass expiring more than five years out (free and teacher passes: 2042,
+  2843) shows no date on any screen, the customer display included.
+  Display only, one rule in `src/lib/passexpiry.ts`.
+- [x] **T311 Staff discounts, the cart's Discount, any teacher's PIN,
   sign-in suggestions.** Built 2026-12-02 (Pete: "We need to track who is
   teachers and who is on trades (cleaners, etc). Whenever the client is
   one of them, the discount should not require a PIN", Teacher and
@@ -1507,7 +1538,11 @@ which needs nothing afterwards.
   iPad (localStorage). Driven on prod in dry run: a teacher client's
   Teacher 30% armed from the Cart screen with no PIN. Owed: one live
   sale with it, and whether prod has shared PINs.
-- [x] **T307 Promo button with presets.** Built 2026-12-02 (Pete: "make a
+  Before merging (2026-12-27): an old shared PIN keeps working for its
+  owner when they are signed in, and a discount comes off when the ticket
+  moves from one client to another. Driven against the fake Mindbody with
+  a real Postgres, an upgrade over duplicate PINs included.
+- [x] **T312 Promo button with presets.** Built 2026-12-02 (Pete: "make a
   promo button. that opens a modal. they can either select from a preset
   list or enter a code", first preset Stone's Throw Coffee, STONESTHROW). The
   Cart screen and the roster's pay dialog share `PromoPicker`; a preset

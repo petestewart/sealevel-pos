@@ -372,7 +372,7 @@ async function purchaseContractPost(request: Request) {
         typeof token === "string"
           ? verifyCompToken(token, CONTRACT_PURPOSE)
           : null;
-      /* T306: any teacher's PIN, not only the signed-in one's. */
+      /* T311: any teacher's PIN, not only the signed-in one's. */
       if (overrideTeacher === null || !spendCompToken(token as string)) {
         return NextResponse.json(
           {

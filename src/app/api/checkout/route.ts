@@ -1295,7 +1295,7 @@ async function runCheckout(
      * not authorize this, and a token carried across a sign-out names
      * somebody who is not behind the tap. */
     overrideTeacher = verifyCompToken(override.token, OVERRIDE_PURPOSE);
-    /* T306: any teacher's PIN, not only the signed-in one's. */
+    /* T311: any teacher's PIN, not only the signed-in one's. */
     if (overrideTeacher === null) {
       return NextResponse.json(
         {
@@ -1418,7 +1418,7 @@ async function runCheckout(
         typeof token === "string"
           ? verifyCompToken(token, APPROVE_PURPOSE)
           : null;
-      /* T306: any teacher's PIN, not only the signed-in one's. */
+      /* T311: any teacher's PIN, not only the signed-in one's. */
       if (approvalTeacher === null) {
         return NextResponse.json(
           {
@@ -1672,7 +1672,7 @@ async function runCheckout(
     );
   }
   let teacher: TeacherIdentity | null = null;
-  /* T306: a client marked as a teacher or on trade takes their own
+  /* T311: a client marked as a teacher or on trade takes their own
    * preset (30%) with no PIN. Decided HERE from our own table, never
    * from anything the browser says about the client, and only when no
    * token was sent: a token that came is checked as before. The record
@@ -1693,7 +1693,7 @@ async function runCheckout(
       typeof teacherTokenRaw === "string"
         ? verifyCompToken(teacherTokenRaw, "comp")
         : null;
-    /* T306 (Pete: "when a PIN is required, anyone's PIN should be able
+    /* T311 (Pete: "when a PIN is required, anyone's PIN should be able
      * to be used"): the token names whoever's PIN was typed, which need
      * not be the teacher signed in. T94 review's same-teacher check is
      * gone for that reason; the purpose, the ten minutes and the one
@@ -1761,7 +1761,7 @@ async function runCheckout(
      * a PIN typed to overdraw an account, and separate request fields
      * are no separation while one token answers for both. And this
      * teacher's, for the reason the discount token's check gives. */
-    /* T306: any teacher's PIN, not only the signed-in one's. */
+    /* T311: any teacher's PIN, not only the signed-in one's. */
     if (overdraftTeacher === null) {
       return NextResponse.json(
         {

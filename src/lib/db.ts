@@ -693,7 +693,7 @@ const MIGRATIONS: { version: number; sql: string }[] = [
     `,
   },
   {
-    /* T306: teacher PINs are unique again (Pete: "when a PIN is
+    /* T311: teacher PINs are unique again (Pete: "when a PIN is
      * required, anyone's PIN should be able to be used (this means all
      * PINs must be unique)"), because the PIN now FINDS its teacher
      * rather than confirming the signed-in one. Migration 11 dropped the
@@ -1205,7 +1205,7 @@ export interface TeacherPinRow {
   name: string;
   setAt: string;
   setVia: string;
-  /** T306: another teacher holds the same PIN (set while migration 11
+  /** T311: another teacher holds the same PIN (set while migration 11
    *  allowed it). Neither PIN can be used until one of them changes. */
   sharesPin?: boolean;
 }
@@ -1230,7 +1230,7 @@ export async function findTeacherPin(
     );
     const r = res.rows[0];
     if (!r) return { available: true, row: null };
-    /* T306: two rows on one lookup are the duplicates migration 11
+    /* T311: two rows on one lookup are the duplicates migration 11
      * allowed; a PIN two teachers share names neither of them. */
     if (res.rows.length > 1) return { available: true, row: null, shared: true };
     return {
@@ -1306,10 +1306,10 @@ export async function teacherPinInfo(
   }
 }
 
-/** Whether the unique index on pin_lookup is known to exist (T306). */
+/** Whether the unique index on pin_lookup is known to exist (T311). */
 let pinIndexBuilt = false;
 
-/** T306: the one digit count every enrolled PIN shares, or null when
+/** T311: the one digit count every enrolled PIN shares, or null when
  *  they differ, any is unrecorded, there are none, or the store did not
  *  answer. Any teacher's PIN can be typed on any pad now, so a pad may
  *  only submit itself on a count that fits all of them. */
@@ -1355,7 +1355,7 @@ export async function upsertTeacherPin(row: {
   try {
     const p = await ready();
     if (!p) return { ok: false, reason: "unavailable" };
-    /* T306: PINs are unique again. The index (migration 22) is the
+    /* T311: PINs are unique again. The index (migration 22) is the
      * backstop; this read is what refuses while existing duplicates kept
      * the index from being built. */
     const clash = await p.query(
@@ -1372,7 +1372,7 @@ export async function upsertTeacherPin(row: {
              pin_length = excluded.pin_length, set_at = now()`,
       [row.staffId, row.name, row.pinHash, row.pinLookup, row.setVia, row.pinLength],
     );
-    /* T306: a changed PIN may be what ends the last duplicate, so try
+    /* T311: a changed PIN may be what ends the last duplicate, so try
      * the index migration 22 had to skip. */
     if (!pinIndexBuilt) {
       await p

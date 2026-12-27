@@ -160,6 +160,24 @@ export default function DisplayScreen() {
    *  server will not have it (the front desk is using the screen). */
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
+  /* T306: opened in an ordinary Chrome tab on Android rather than from
+   * the installed icon, the first touch asks for full screen, so the
+   * address bar goes even then. Android only: the iPads open it from the
+   * Home Screen already, and an old iPadOS is not asked anything new. A
+   * refusal or an exit (a reload, the system's own gesture) costs
+   * nothing, and the next touch asks again. */
+  useEffect(() => {
+    if (!/Android/i.test(navigator.userAgent)) return;
+    const ask = () => {
+      if (document.fullscreenElement) return;
+      if (!window.matchMedia("(display-mode: browser)").matches) return;
+      const el = document.documentElement;
+      if (typeof el.requestFullscreen !== "function") return;
+      el.requestFullscreen({ navigationUI: "hide" }).catch(() => undefined);
+    };
+    document.addEventListener("pointerdown", ask);
+    return () => document.removeEventListener("pointerdown", ask);
+  }, []);
   /** T246: a newer build is up on the server than this page loaded. */
   const updateReady = useUpdateReady();
   /** T246: the teacher asked for a reload ("Reload customer screen"). */

@@ -14,7 +14,7 @@ import { isTargetAdmin } from "@/lib/target";
 export const dynamic = "force-dynamic";
 
 /**
- * T307: the promotion presets the Promo button offers, edited from the
+ * T312: the promotion presets the Promo button offers, edited from the
  * drawer's Settings tab by a named admin (the device session, the
  * devtools gate, a signed-in teacher in POS_ADMIN_STAFF_IDS), the
  * auto-promo route's exact gate. GET reads the list; PUT `{presets}`

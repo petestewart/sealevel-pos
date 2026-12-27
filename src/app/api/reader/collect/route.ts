@@ -110,7 +110,7 @@ export async function POST(request: Request) {
         { status: 409 },
       );
     }
-    /* T306: a marked teacher or trade client's own preset needs no PIN
+    /* T311: a marked teacher or trade client's own preset needs no PIN
      * (the checkout decides the same way from the same table), and any
      * teacher's PIN stands for the rest. */
     const waived =

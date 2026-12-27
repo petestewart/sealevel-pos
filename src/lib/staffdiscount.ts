@@ -9,7 +9,7 @@ import { target } from "./mindbody";
 import { studioWall } from "./roster";
 
 /**
- * T306: who takes the studio's staff discount with no PIN (Pete: "We need
+ * T311: who takes the studio's staff discount with no PIN (Pete: "We need
  * to track who is teachers and who is on trades (cleaners, etc).
  * Whenever the client is one of them, the discount should not require a
  * PIN").

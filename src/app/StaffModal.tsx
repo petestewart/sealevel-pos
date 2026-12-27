@@ -276,7 +276,7 @@ export default function StaffModal({
   }, [open, required, pinOpen, onClose]);
 
   const valid = username.trim().length >= 3 && password.length > 0;
-  /* T306 (Pete: "when someone signs in, the email address should
+  /* T311 (Pete: "when someone signs in, the email address should
    * auto-complete"): the usernames that have signed in on THIS iPad, kept
    * in its localStorage (never a password), offered as the field's
    * suggestions. Read when the gate shows, so a teacher who signed in
@@ -596,7 +596,7 @@ function studioToday(): string {
   }).format(new Date());
 }
 
-/* T306: the sign-in usernames this iPad has seen succeed, newest first.
+/* T311: the sign-in usernames this iPad has seen succeed, newest first.
  * Every read and write is wrapped: storage can be missing or refuse
  * (private mode), and the gate must work without it. */
 const KNOWN_USERNAMES_KEY = "pos_signin_usernames";

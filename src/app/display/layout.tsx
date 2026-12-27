@@ -7,6 +7,12 @@ import type { Metadata } from "next";
  * once a child sets metadata of its own).
  */
 export const metadata: Metadata = {
+  /* T306 (Pete, the customer screen moving to a Samsung Galaxy tablet:
+   * "Yes of course that was always the idea", of full screen with no
+   * address bar). Chrome on Android installs a page as an app only from a
+   * web app manifest; the Apple tags below mean nothing to it. Only this
+   * layout links one, so the teacher's page is unchanged. */
+  manifest: "/display.webmanifest",
   appleWebApp: { capable: true, statusBarStyle: "default", title: "Customer Screen" },
   other: { "apple-mobile-web-app-capable": "yes" },
 };

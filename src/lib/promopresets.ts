@@ -1,5 +1,5 @@
 /**
- * T307: the promotion presets (Pete, 2026-12-02: "make a promo button.
+ * T312: the promotion presets (Pete, 2026-12-02: "make a promo button.
  * that opens a modal. they can either select from a preset list or enter
  * a code. i have one to add now: Stone's throw: $20 off, class packs or
  * dropins only. It can use Mindbody code STONESTHROW").

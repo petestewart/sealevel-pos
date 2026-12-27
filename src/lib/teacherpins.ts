@@ -116,13 +116,13 @@ export type PinCheck =
   | { ok: false; reason: "wrong" | "nopin" | "unavailable" | "shared" };
 
 /**
- * Whose PIN this is (T306, Pete: "when a PIN is required, anyone's PIN
+ * Whose PIN this is (T311, Pete: "when a PIN is required, anyone's PIN
  * should be able to be used (this means all PINs must be unique)"). The
  * PIN FINDS its teacher by the keyed lookup and is then checked against
  * that row's scrypt hash; the teacher it names is the one on the record,
  * whoever is signed in. Migration 11 had let two teachers choose the same
- * digits, so a lookup matching two rows names nobody (`shared`), and the
- * admin list says who.
+ * digits, so a lookup matching two rows is the signed-in teacher when one
+ * of them is theirs, else names nobody (`shared`); the admin list says who.
  *
  * The signed-in teacher's own row is still tried when the lookup finds
  * nothing, so a PIN stored under an earlier lookup key (a rotated
@@ -141,8 +141,14 @@ export async function verifyTeacherPin(
   const found = await findTeacherPin(pinLookup(pin));
   if (found.available) {
     if (found.row === null && found.shared === true) {
+      /* The signed-in teacher's own PIN always means them, shared or not:
+       * it worked before T311, and a deploy must not stop it mid-class.
+       * Only digits two OTHER teachers share cannot say who is here. */
+      const own = await findTeacherPinByStaff(String(signedIn.id));
+      if (!own.available) return { ok: false, reason: "unavailable" };
       /* One scrypt, as every other answer costs. */
-      pinMatchesHash(pin, DUMMY_HASH);
+      const mine = pinMatchesHash(pin, own.row?.pinHash ?? DUMMY_HASH);
+      if (own.row !== null && mine) return { ok: true, teacher: signedIn };
       return { ok: false, reason: "shared" };
     }
     if (found.row !== null) {
@@ -226,7 +232,7 @@ export async function setTeacherPin(
 
 /** How many digits a PIN typed on a pad will have, so the pad can
  *  submit itself on the last digit (Pete: "I should not have to click
- *  Done"). T306: since any teacher's PIN is accepted on any pad, this is
+ *  Done"). T311: since any teacher's PIN is accepted on any pad, this is
  *  the count EVERY enrolled PIN shares, or null (the Done key) when they
  *  differ. The staff id is kept for callers; it no longer decides. */
 export async function teacherPinLength(

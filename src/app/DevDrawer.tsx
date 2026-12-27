@@ -1561,7 +1561,7 @@ function dayWords(d: string): string {
   });
 }
 
-/* --- The Promo button's presets (T307) --------------------------------
+/* --- The Promo button's presets (T312) --------------------------------
  *
  * Pete: "they can either select from a preset list or enter a code."
  * A name, a line for the teacher and a Mindbody code each; everyone sees

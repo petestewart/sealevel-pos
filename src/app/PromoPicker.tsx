@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 /**
- * T307 (Pete: "right now there is just a promo code field. instead, make
+ * T312 (Pete: "right now there is just a promo code field. instead, make
  * a promo button. that opens a modal. they can either select from a
  * preset list or enter a code."). One piece for the Cart screen and the
  * roster's "Pay and check in", which both had T220's field.
