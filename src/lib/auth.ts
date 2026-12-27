@@ -8,33 +8,32 @@ import {
 
 import { NextResponse } from "next/server";
 
+import { target } from "./mindbody";
+
 /**
- * Shared-PIN auth (T21). One PIN for the studio, per the service-account
- * decision (P1). The comp token (T48) sits further down this file: the
- * device session says the iPad is the studio's, the comp token says which
- * teacher just typed their PIN to give a sale away.
+ * Device auth (T21, T310). A browser holds an httpOnly cookie with an
+ * HMAC-signed token, and every data route refuses without it.
  *
- * POS_PIN unset or empty means auth is DISABLED entirely: every route
- * answers without a session, which is the dev convenience and the behavior
- * the app had before T21. Production must set it; .env.example says so.
+ * T310 (Pete, 2026-12-27: the counter PIN "absolutely needs to be removed
+ * as a barrier"): the cookie is now issued by a teacher's Mindbody
+ * sign-in (/api/teacher/signin) and there is no PIN screen. The lock
+ * itself stays: this app is on a public address and its reads carry
+ * student records. The comp token (T48) further down is separate.
  *
- * A correct PIN sets an httpOnly cookie holding an HMAC-signed token. The
- * HMAC key is derived DETERMINISTICALLY from the PIN (scrypt with a fixed
- * app salt), never from per-process randomness: a deploy restart must keep
- * the iPad's session valid mid-shift, while changing the PIN invalidates
- * every outstanding session at once, which is exactly the revocation story
- * a shared PIN can offer.
+ * The lock is ON when POS_SESSION_SECRET or POS_PIN is set, and off only
+ * with neither (local dev). POS_PIN is no longer typed by anyone; it is
+ * still mixed into the signing key when set, so that shipping T310 kept
+ * every iPad's existing cookie. Changing or removing it, like changing
+ * the secret, costs every browser one sign-in and opens nothing.
  */
 
 const COOKIE_NAME = "pos_session";
-/** Fixed 30 days. No refresh-on-activity: the iPad unlocks at most once a
- *  month, and a fixed window is easier to reason about than a sliding one. */
+/** Fixed 30 days from the last teacher sign-in on this browser. */
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 /** App-fixed scrypt salt. Not a secret: its job is domain separation (this
  *  key is for sealevel-pos sessions, nothing else), not defending the PIN
  *  against an attacker who already has the server environment. */
 const KEY_SALT = "sealevel-pos/session-key/v1";
-const TOKEN_PREFIX = "v1";
 
 /** The PIN as configured right now. Read per call, not cached at import:
  *  tests and dev restarts should see the current environment. */
@@ -44,7 +43,10 @@ function configuredPin(): string {
 
 /** Whether the lock exists at all. */
 export function authRequired(): boolean {
-  return configuredPin().length > 0;
+  return (
+    configuredPin().length > 0 ||
+    (process.env.POS_SESSION_SECRET ?? "").trim().length > 0
+  );
 }
 
 /** scrypt is deliberately slow, so the derived key is cached per PIN.
@@ -77,34 +79,32 @@ export function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(ha, hb);
 }
 
-/** Whether an entered PIN is the configured one. Constant-time. */
-export function pinMatches(entered: string): boolean {
-  const pin = configuredPin();
-  if (pin.length === 0) return false;
-  return safeEqual(entered, pin);
-}
-
 function sign(payload: string): string {
   return createHmac("sha256", sessionKey()).update(payload).digest("hex");
 }
 
-/** A fresh session token: `v1.<issued-at ms>.<hmac>`. */
+/** A fresh device token, `s1.<studio>.<issued-at ms>.<hmac>`, for a browser
+ *  whose teacher has just signed in to that Mindbody studio. */
 export function issueToken(now = Date.now()): string {
-  const payload = `${TOKEN_PREFIX}.${now}`;
+  const payload = `s1.${target()}.${now}`;
   return `${payload}.${sign(payload)}`;
 }
 
-/** Whether a presented token is validly signed and inside its 30 days. */
+/** Whether a presented token is validly signed and inside its 30 days. A
+ *  sandbox sign-in never opens production: sandbox logins are not the
+ *  studio's staff. */
 export function verifyToken(token: string, now = Date.now()): boolean {
-  const parts = token.split(".");
-  if (parts.length !== 3) return false;
-  const [prefix, issuedAtRaw, sig] = parts;
-  if (prefix !== TOKEN_PREFIX || !issuedAtRaw || !sig) return false;
-  if (!/^\d{1,15}$/.test(issuedAtRaw)) return false;
-  const issuedAt = Number(issuedAtRaw);
+  const cut = token.lastIndexOf(".");
+  if (cut <= 0) return false;
+  const payload = token.slice(0, cut);
   /* Signature first, constant-time; a forged issued-at must not be able to
-   * learn anything from expiry short-circuits. */
-  if (!safeEqual(sig, sign(`${TOKEN_PREFIX}.${issuedAtRaw}`))) return false;
+   * learn anything from expiry short-circuits. `v1` is a token the
+   * counter PIN issued before T310, honoured until it expires. */
+  if (!safeEqual(token.slice(cut + 1), sign(payload))) return false;
+  const match = /^(?:v1|s1\.(prod|sandbox))\.(\d{1,15})$/.exec(payload);
+  if (!match) return false;
+  if (match[1] === "sandbox" && target() === "prod") return false;
+  const issuedAt = Number(match[2]);
   if (issuedAt > now + 60_000) return false; /* future-dated: not ours */
   return now - issuedAt < SESSION_TTL_MS;
 }
@@ -211,10 +211,13 @@ function makeLimiter(): AttemptLimiter {
   };
 }
 
-const deviceLimiter = makeLimiter();
 const verifyLimiter = makeLimiter();
 const enrollLimiter = makeLimiter();
 const signinLimiter = makeLimiter();
+/** T310: sign-ins from a browser with no device cookie, which since T310
+ *  is anybody with the address. Their own counter, so a stranger's wrong
+ *  passwords cannot lock the studio's iPads out of the sign-in. */
+const newBrowserSigninLimiter = makeLimiter();
 /** T200: the customer display's pairing code. Its own counter, like every
  *  other door here: a display fumbling a six-digit code must not lock a
  *  teacher out of the iPad, and the reverse. TWO counters, one per side
@@ -224,21 +227,6 @@ const signinLimiter = makeLimiter();
  *  codes and lock the teacher's button for thirty seconds, on repeat. */
 const pairLimiter = makeLimiter();
 const displayPollLimiter = makeLimiter();
-
-/** Milliseconds of device-login lockout remaining, 0 when allowed. */
-export function lockoutRemainingMs(now = Date.now()): number {
-  return deviceLimiter.remaining(now);
-}
-
-/** A correct device PIN clears the counter. */
-export function recordLoginSuccess(): void {
-  deviceLimiter.success();
-}
-
-/** Claims one device-login attempt; see AttemptLimiter.claim. */
-export function claimLoginAttempt(now = Date.now()): number {
-  return deviceLimiter.claim(now);
-}
 
 /** The comp PIN check's counter (/api/teacher/verify), same rules,
  *  separate state. */
@@ -265,12 +253,15 @@ export function recordEnrollSuccess(): void {
  *  enrollment, every attempt is a Mindbody sign-in against a teacher's
  *  real password, so it gets its own five-then-30s and shares nothing
  *  with the doors or the comp gate. */
-export function claimSigninAttempt(now = Date.now()): number {
-  return signinLimiter.claim(now);
+export function claimSigninAttempt(
+  knownBrowser: boolean,
+  now = Date.now(),
+): number {
+  return (knownBrowser ? signinLimiter : newBrowserSigninLimiter).claim(now);
 }
 
-export function recordSigninSuccess(): void {
-  signinLimiter.success();
+export function recordSigninSuccess(knownBrowser: boolean): void {
+  (knownBrowser ? signinLimiter : newBrowserSigninLimiter).success();
 }
 
 /** The display pairing's counter (T200). Six crypto-random digits live

@@ -2855,57 +2855,7 @@ button.chip.action:active {
   filter: brightness(0.92);
 }
 
-/* --- Lock screen (T21) ----------------------------------------------
- * The whole page when POS_PIN is set and no session exists. Same visual
- * system as everything else: token colours only (both palettes come from
- * the variable swap above), nothing under 16px, 64px keys per the payment
- * mockup's keypad. */
-
-.lock-shell {
-  max-width: 420px;
-  min-height: 100dvh;
-  margin: 0 auto;
-  padding: 0 16px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 12px;
-}
-
-/* The one card on the page takes the dialog shell (T70). */
-.lock-card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 20px;
-  border: 2px solid var(--rule);
-  border-radius: 0;
-  background: var(--surface);
-  box-shadow: var(--shadow-lg);
-}
-
-.lock-kicker {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.lock-title {
-  margin: -8px 0 0;
-  font-size: 22px;
-  font-weight: 800;
-  text-align: left;
-}
-
-.lock-sub {
-  margin: 0;
-  font-size: 16px;
-  color: var(--muted);
-  text-align: left;
-}
+/* --- PIN entry (T21, shared by every PIN dialog since T48) ------------ */
 
 /* The masked entry: one dot per digit typed, never the digits. */
 .lock-dots {
@@ -2928,11 +2878,6 @@ button.chip.action:active {
   height: 12px;
   border-radius: 50%;
   background: var(--ink);
-}
-
-.lock-dots-empty {
-  font-size: 16px;
-  color: var(--muted);
 }
 
 @keyframes lock-shake {
@@ -2984,27 +2929,6 @@ button.chip.action:active {
 
 .key.back {
   color: var(--stop);
-}
-
-.lock-unlock {
-  min-height: 68px;
-  padding: 0 20px;
-  border: 0;
-  border-radius: 0;
-  background: var(--accent);
-  color: var(--accent-ink);
-  font-size: 17px;
-  font-weight: 800;
-  text-align: left;
-}
-
-.lock-unlock:active:not(:disabled) {
-  background: var(--accent-press);
-}
-
-.lock-unlock:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 
 /* --- Sale screen (T23) ----------------------------------------------
@@ -8025,16 +7949,6 @@ textarea.reason-note-field:disabled::placeholder {
   margin: 0;
   padding: 8px 20px;
   font-size: 16px;
-}
-
-/* The lock screen's banners: the staff gate's fixed strip, so the mode
- * line reads the same on every screen a teacher can land on. */
-.lock-banners {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 1;
 }
 
 /* T85 --- The nav bar ---------------------------------------------------

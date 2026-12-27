@@ -391,6 +391,12 @@ something they forgot to prevent.
   mid-class (Pete: "NEVER DO THAT AGAIN"). Set it on prod only when the
   studio is closed, and remove it (unset, not empty) straight after.
 
+**There is no counter PIN (T310, 2026-12-27).** A teacher's Mindbody
+sign-in sets the 30-day device cookie every data route requires, so "the
+device lock" and `POS_PIN` below mean that cookie now. The lock is on with
+`POS_SESSION_SECRET` or `POS_PIN`; with NEITHER, student records are open
+to anybody with the address.
+
 **Before suggesting ANY change to the live app** -- a Railway variable, a
 drawer switch, a pairing, a deploy -- say in the same message what it does
 to the iPads at the studio right now, and whether it is safe while a class

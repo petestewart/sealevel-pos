@@ -20,7 +20,6 @@ first use. Nothing else is needed on the platform side.
    MINDBODY_PROD_SITE_ID=471
    MINDBODY_PROD_STAFF_USERNAME=<the API staff login>
    MINDBODY_PROD_STAFF_PASSWORD=<its password>
-   POS_PIN=<digits for the device lock screen>
    POS_SESSION_SECRET=<openssl rand -hex 32>
    POS_PIN_PEPPER=<openssl rand -hex 32>
    POS_HOUSE_CLIENT_ID=1
@@ -51,7 +50,7 @@ first use. Nothing else is needed on the platform side.
    by anyone. Keep them: changing the first logs every device out,
    changing the second orphans every stored teacher PIN.
 4. **Generate a domain** (Settings, Networking, Generate Domain). Open
-   it on the iPad, enter the PIN, sign in as a teacher, and use Share,
+   it on the iPad, sign in as a teacher, and use Share,
    Add to Home Screen.
 5. `GET /api/config` on that domain should report `target: "prod"`,
    `dryRun: true`, `storage: "postgres"`, and the banner across the top
