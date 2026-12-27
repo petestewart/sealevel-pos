@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { shownExpiry } from "@/lib/passexpiry";
 import { actorFallbackLine } from "./actornote";
 import ArchivedRows, {
   NO_ARCHIVED,
@@ -738,7 +739,7 @@ export default function GuestModal({
   const passLine = [
     "Guest Pass",
     pass.remaining !== null ? `${pass.remaining} left` : null,
-    pass.expires ? `exp ${slashDate(pass.expires)}` : null,
+    pass.expires && shownExpiry(pass.expires) ? `exp ${slashDate(pass.expires)}` : null,
   ]
     .filter(Boolean)
     .join(", ");

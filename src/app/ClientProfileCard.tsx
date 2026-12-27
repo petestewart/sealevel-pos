@@ -1,6 +1,7 @@
 "use client";
 
 import type { ClientProfile } from "@/lib/clientprofile";
+import { shownExpiry } from "@/lib/passexpiry";
 import NoteText from "./NoteText";
 
 /**
@@ -464,7 +465,7 @@ export function ClientProfileCard({
                   : p.count !== null
                     ? `${p.remaining} of ${p.count} left`
                     : `${p.remaining} left`}
-                {p.expires ? ` · expires ${wallDate(p.expires)}` : ""}
+                {p.expires && shownExpiry(p.expires) ? ` · expires ${wallDate(p.expires)}` : ""}
               </span>
             </li>
           ))}

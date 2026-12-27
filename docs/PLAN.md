@@ -1510,6 +1510,10 @@ which needs nothing afterwards.
   Sale." beside that button until the sale is sent. Same day, `POS_PIN`
   was set on production: it had been empty, so `/api/devlog` and the
   client reads answered anybody with the address.
+- [x] **T309 A far-off pass expiry is not shown.** Built 2026-12-27. A
+  pass expiring more than five years out (free and teacher passes: 2042,
+  2843) shows no date on any screen, the customer display included.
+  Display only, one rule in `src/lib/passexpiry.ts`.
 - [ ] **T237 Hardware day.** Buy and pair the Terminal, the production
   token, `POS_READER_LIVE=true`. **Never `POS_WRITE_CLIENT_IDS` while the
   studio is open**: it suppresses every write for every other client,

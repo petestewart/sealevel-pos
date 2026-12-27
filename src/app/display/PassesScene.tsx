@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { shownExpiry } from "@/lib/passexpiry";
 import { plainText } from "@/lib/richtext";
 import { classesLeft, type PassesPayload } from "@/lib/displaypasses";
 
@@ -23,7 +24,7 @@ import { classesLeft, type PassesPayload } from "@/lib/displaypasses";
  */
 
 function expiryWords(day: string | null): string | null {
-  if (day === null) return null;
+  if (day === null || shownExpiry(day) === null) return null;
   const at = new Date(`${day}T12:00:00`);
   if (Number.isNaN(at.getTime())) return null;
   return `expires ${at.toLocaleDateString([], { month: "long", day: "numeric", year: "numeric" })}`;
