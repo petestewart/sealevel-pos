@@ -109,6 +109,20 @@ not cover**, or the code would discount the fee and the counter would
 charge less than the fee it showed. Their "Fees" category (100002) is
 not covered (read live, 2026-11-24).
 
+**T311 (2026-12-02): teacher and trade clients take a 30% preset with
+no PIN, and any teacher's PIN works on every PIN pad.** Teacher and
+Cleaner presets in the discount dialog (comp kinds `teacher`,
+`cleaner`, 30% only); a payer holding a "Teacher..." or "...Trade" pass
+in Mindbody arms their own preset with no PIN, decided again on the
+server (`src/lib/staffdiscount.ts`). The discount can be put on from
+the Cart screen too, and survives leaving pay mode. A PIN finds its
+teacher by `pin_lookup` and the token names whoever's PIN it was, so
+PINs are unique again (migration 22; an old shared PIN still works for
+its owner when they are the one signed in, and names nobody otherwise). **T312:
+the promotion code field is a Promo button** with a preset list
+(`app_settings.promo_presets`, drawer) and a typed code, both landing
+exactly as T220's field did.
+
 **Next (planned 2026-11-15, vendor changed 2026-11-21, not started):
 Phase 4, the studio's own card reader, a Square Terminal** driven through
 Square's Terminal API (Pete: "let's go with square"), so a student can pay
@@ -1532,8 +1546,8 @@ precedent, which is why a text field here is not the typed-amount rule
 being broken). `/api/checkin`, `/api/book` and `/api/guest` take an
 optional `waiverOverride: {token, reason}`; `claimWaiverOverride` in
 `src/lib/waiverguard.ts` is the ONE place it is read, and it checks the
-shape, the `waiver` purpose, T94's rule that the token names this
-session's own teacher, and spends it, all before any Mindbody call. The
+shape, the `waiver` purpose (since T311 any teacher's PIN, the token
+naming whose it was), and spends it, all before any Mindbody call. The
 write then runs exactly as it did and the sentence is filed on the
 client the way T45/T62 file a comp's reason ("Checked in without a
 signed waiver by <teacher> at the counter: <reason>", with the add's,
@@ -1557,8 +1571,8 @@ and nowhere else**: a LIVE purchase must carry either a
 request for THIS client, contract and start day whose recorded sha256 of
 the RAW terms still matches the terms as Mindbody serves them now, or a
 `signatureOverride` token minted from the teacher's own PIN for the new
-`contract` purpose (T94's rule: the purpose and the session's own staff
-id), spent once and filed on the client as a Notes line naming them. The
+`contract` purpose (T94's rule: the purpose; since T311 any teacher's
+PIN), spent once and filed on the client as a Notes line naming them. The
 `Test: true` rehearsal is exempt and unchanged. With NO display paired
 the purchase asks for the PIN every time and says so, deliberately: a
 studio that wants signatures should notice when the screen that collects
