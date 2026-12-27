@@ -109,6 +109,7 @@ import type { ClientProfile } from "@/lib/clientprofile";
 import { stripSignatures } from "@/lib/notesig";
 import { IDEMPOTENCY_HEADER, newIdempotencyKey } from "@/lib/idemkey";
 import { isFirstClass, type FirstClassFact } from "@/lib/firstclass";
+import { shownExpiry } from "@/lib/passexpiry";
 
 /** T291: the customer screen offers the student no way to pay. */
 const STUDENT_CHOOSES_TENDER = false;
@@ -1028,7 +1029,8 @@ function displayRemaining(p: {
 }
 
 function passExpCol(p: { expires: string | null }): string {
-  return p.expires ? `exp ${slashDate(p.expires)}` : "";
+  const exp = shownExpiry(p.expires);
+  return exp ? `exp ${slashDate(exp)}` : "";
 }
 
 /** T70: the facts line of a dialog's entity card (Dialogs.dc.html): the
@@ -1063,7 +1065,7 @@ function PassFactsLine(props: {
     !fakeUnlimited(props.count, props.remaining) &&
     !singleVisit(props.count) &&
     props.remaining !== null;
-  const exp = props.expires ? `exp ${slashDate(props.expires)}` : null;
+  const exp = passExpCol(props) || null;
   if (!showRemaining && !exp) return null;
   return (
     <span className="pass-facts">
@@ -11256,7 +11258,7 @@ function FrontDesk({
                               <span className="profile-pass-meta">
                                 {p.usedUp
                                   ? `Used up${
-                                      p.expires
+                                      p.expires && shownExpiry(p.expires)
                                         ? `, exp ${wallDate(p.expires)}`
                                         : ""
                                     }`
@@ -11269,7 +11271,7 @@ function FrontDesk({
                                       : p.count !== null
                                         ? `${p.remaining} of ${p.count} left`
                                         : `${p.remaining} left`) +
-                                    (p.expires
+                                    (p.expires && shownExpiry(p.expires)
                                       ? ` · expires ${wallDate(p.expires)}`
                                       : " · no expiry")}
                               </span>

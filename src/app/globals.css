@@ -5227,6 +5227,13 @@ button.sale-for:disabled {
   overflow-wrap: anywhere;
 }
 
+/* T308: a comp that is applied but not yet sold. */
+.pay-unfinished {
+  display: block;
+  color: var(--warn);
+  font-weight: 800;
+}
+
 /* T39.7: the 768 budget, kept: the body's padding and gaps give back a
  * few pixels so the foot never meets the bar. AFTER the base rules above
  * on purpose: same specificity, later wins (the T39.2 lesson). */
