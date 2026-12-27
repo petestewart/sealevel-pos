@@ -130,7 +130,7 @@ export async function POST(request: Request) {
     const staff = await requireActor(request);
     if (staff.denied) return staff.denied;
     const teacher = verifyCompToken(asked.token, OVERRIDE_PURPOSE);
-    if (teacher === null || teacher.id !== staff.session.staffId) {
+    if (teacher === null) {
       return NextResponse.json(
         { error: "Enter your PIN to override this pass.", reason: "teacher" },
         { status: 401 },
