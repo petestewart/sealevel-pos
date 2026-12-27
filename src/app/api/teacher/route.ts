@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { requireSession } from "@/lib/auth";
+import { isAuthenticated } from "@/lib/auth";
 import { currentSiteId } from "@/lib/mindbody";
 import { staffSessionFrom } from "@/lib/staffsession";
 import { ensureTarget, targetSwitchNotice } from "@/lib/target";
@@ -18,19 +18,29 @@ export const dynamic = "force-dynamic";
  * false, or null for "PINs are unavailable here" (no database), which
  * is what the account modal reads to offer "Set up PIN" or "Change
  * PIN" and to offer neither when there is nowhere to keep one. It is
- * the existence of a PIN and nothing about its value. Behind the device session. Nothing else about the
+ * the existence of a PIN and nothing about its value. Nothing else about the
  * session leaves the server: not the token, not the cookie's id.
  *
  * (T44's route of this name carried the phone-derived teacher and T48
  * deleted it; this is the staff session's, a different thing.)
  */
 export async function GET(request: Request) {
-  const denied = requireSession(request);
-  if (denied) return denied;
   /* T210: the stored target decides which site this counter is on, and
    * this route reports it, so it is loaded first. Bounded, never
    * throws, a no-op without a database. */
   await ensureTarget();
+  /* T310: a browser with no device cookie is told nobody is signed in, so
+   * the page shows the sign-in, and is told nothing else. */
+  if (!isAuthenticated(request)) {
+    return NextResponse.json({
+      teacher: null,
+      siteId: null,
+      targetSiteId: null,
+      notice: targetSwitchNotice(),
+      hasPin: null,
+      pinLength: null,
+    });
+  }
   const session = await staffSessionFrom(request);
   return NextResponse.json({
     teacher: session ? { id: session.staffId, name: session.name } : null,

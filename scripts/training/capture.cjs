@@ -20,7 +20,6 @@ const APP = process.env.APP_URL ?? "http://localhost:3000";
 const OUT = path.resolve(__dirname, "../../docs/training/img");
 const STATE = path.resolve(__dirname, ".state");
 const FAKE = path.resolve(__dirname, "fake-mindbody.mjs");
-const COUNTER_PIN = process.env.POS_PIN ?? "2468";
 const TEACHER = { user: "maya@sealevelhotyoga.com", pass: "namaste", pin: "1357" };
 
 fs.mkdirSync(OUT, { recursive: true });
@@ -84,12 +83,6 @@ const flows = {
   async signin() {
     await clearTeacherState();
     const p = await page(null);
-    await shot(p, "01-lock");
-    await keypad(p, COUNTER_PIN.slice(0, 2));
-    await keypad(p, COUNTER_PIN.slice(2));
-    await p.getByRole("button", { name: "Unlock" }).click();
-    await p.waitForTimeout(1500);
-    await p.context().storageState({ path: path.join(STATE, "unlocked.json") });
     await p.getByPlaceholder("Mindbody username (email)").fill(TEACHER.user);
     await p.getByPlaceholder("Mindbody password").fill(TEACHER.pass);
     await shot(p, "02-signin");

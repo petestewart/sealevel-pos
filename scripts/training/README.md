@@ -30,7 +30,6 @@ export MINDBODY_PROD_STAFF_USERNAME=sealevelapiuser
 export MINDBODY_PROD_STAFF_PASSWORD=fake
 export MINDBODY_API_BASE_URL=http://127.0.0.1:4010/public/v6
 export POS_DRY_RUN=false
-export POS_PIN=2468
 export POS_SESSION_SECRET=training-demo-secret-0123456789abcdef
 export DATABASE_URL="postgresql://postgres@localhost:5433/pos?host=/tmp"
 export POS_HOUSE_CLIENT_ID=10199

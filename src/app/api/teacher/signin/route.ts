@@ -3,9 +3,12 @@ import { NextResponse } from "next/server";
 import { dailySaleCheckOnce } from "@/lib/salecheck";
 
 import {
+  authRequired,
   claimSigninAttempt,
+  isAuthenticated,
+  issueToken,
   recordSigninSuccess,
-  requireSession,
+  sessionSetCookie,
 } from "@/lib/auth";
 import {
   adoptServiceToken,
@@ -32,8 +35,9 @@ export const dynamic = "force-dynamic";
  * gets the opaque `pos_staff` cookie, so every write from this browser
  * runs as this teacher until sign-out or twelve hours.
  *
- * Mirrors /api/teacher/enroll's discipline exactly: behind the device
- * session; rate-limited on its own counter (five misses, 30s), since
+ * T310: open to any browser, since it replaced the counter PIN as the way
+ * in, and a sign-in that stands sets the 30-day device cookie too. The
+ * rest is /api/teacher/enroll's discipline: rate-limited on its own counter (five misses, 30s), since
  * every attempt is a sign-in against a teacher's real password; one 401
  * with one wording for an unknown user and a wrong password alike, so
  * the route cannot list who has a login; the password touches no log,
@@ -61,10 +65,10 @@ export const dynamic = "force-dynamic";
  */
 
 export async function POST(request: Request) {
-  const denied = requireSession(request);
-  if (denied) return denied;
-
-  const lockedFor = claimSigninAttempt();
+  /* T310: this route is the door, so it asks for no device cookie; a
+   * sign-in that stands issues one. */
+  const knownBrowser = isAuthenticated(request);
+  const lockedFor = claimSigninAttempt(knownBrowser);
   if (lockedFor > 0) {
     return NextResponse.json(
       {
@@ -238,14 +242,20 @@ export async function POST(request: Request) {
     isService,
     siteId,
   );
-  recordSigninSuccess();
+  recordSigninSuccess(knownBrowser);
   console.log(`[staff] signed in staff=${teacher.id} site=${siteId}`);
   /* T274: the day's first sign-in reads yesterday's and today's sales
    * back from Mindbody, in the background (reads only, once per studio
    * day per process). The app has no worker; this is its daily clock. */
   dailySaleCheckOnce();
-  return NextResponse.json(
-    { ok: true, teacher, hasPin: await hasTeacherPin(teacher.id) },
-    { headers: { "set-cookie": staffSetCookie(cookie) } },
-  );
+  const response = NextResponse.json({
+    ok: true,
+    teacher,
+    hasPin: await hasTeacherPin(teacher.id),
+  });
+  response.headers.append("set-cookie", staffSetCookie(cookie));
+  if (authRequired()) {
+    response.headers.append("set-cookie", sessionSetCookie(issueToken()));
+  }
+  return response;
 }

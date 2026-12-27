@@ -13,7 +13,6 @@ import {
 import { useRouter, useSearchParams } from "next/navigation";
 
 import DevDrawer from "./DevDrawer";
-import LockScreen from "./LockScreen";
 import ResetDisplay from "./ResetDisplay";
 import UpdateBanner, { ReloadApp, ReloadDisplay } from "./UpdateBanner";
 import {
@@ -13128,18 +13127,13 @@ function FrontDesk({
 }
 
 /**
- * The auth gate (T21). Asks /api/session whether a lock exists and whether
- * this browser holds a session; until it answers, nothing renders (a blank
- * flash beats flashing the roster at a locked counter). Locked renders
- * ONLY the lock screen. While the app is open, a 401 from any /api data
- * fetch flips back to the lock screen: sessions expire after 30 days and a
- * PIN change revokes them all, and the fallback must be the lock, not a
- * page of failed rows.
+ * The auth gate. Asks /api/teacher who is signed in and renders nothing
+ * until it answers (a blank flash beats flashing the roster at a locked
+ * counter). Nobody signed in, or a browser with no device cookie, gets the
+ * Mindbody sign-in and nothing else (T310: that sign-in replaced T21's
+ * counter PIN). Any 401 that is not the comp gate's comes back here.
  */
 function AuthGate() {
-  const [phase, setPhase] = useState<"checking" | "locked" | "open">(
-    "checking",
-  );
   /** T50: the signed-in teacher. `undefined` until /api/teacher has
    *  answered (nothing renders, as with the device check: a flash of
    *  the gate at a signed-in counter is as wrong as a flash of the
@@ -13164,32 +13158,13 @@ function AuthGate() {
    *  a teacher signing in must not wonder whether the counter is live.
    *  Read once here; FrontDesk reads its own copy as before. */
   const [gateConfig, setGateConfig] = useState<ModeConfig | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/session")
-      .then((r) => r.json())
-      .then((d) => {
-        if (cancelled) return;
-        setPhase(d.authRequired && !d.authenticated ? "locked" : "open");
-      })
-      .catch(() => {
-        /* The session probe failing (server down, network blip) must not
-         * brick the counter behind a lock that cannot check a PIN either.
-         * Open; every real route still enforces server-side. */
-        if (!cancelled) setPhase("open");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
-  /* T50: who is signed in, asked once the device is open. Sessions live
+  /* T50: who is signed in, asked once at load. Sessions live
    * in server memory (a restart forgets them) and run out at two
    * hours, so the answer can be null at any start; that is the gate,
    * not an error. A failed read is treated the same: the gate can be
    * signed through, a blank screen cannot. */
   useEffect(() => {
-    if (phase !== "open") return;
     let cancelled = false;
     setTeacher(undefined);
     fetch("/api/teacher")
@@ -13211,14 +13186,13 @@ function AuthGate() {
     return () => {
       cancelled = true;
     };
-  }, [phase]);
+  }, []);
 
   /* T89: read whenever the gate could be showing (so a sign-out after a
    * target switch does not leave the gate's banner naming the studio the
    * counter just left) and every 30 seconds after that, which is how an
    * iPad sitting on the gate learns about a switch made elsewhere. */
   useEffect(() => {
-    if (phase !== "open") return;
     let cancelled = false;
     const read = () =>
       fetch("/api/config")
@@ -13235,7 +13209,7 @@ function AuthGate() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [phase, teacher]);
+  }, [teacher]);
 
   /* The one shared chokepoint for "a data fetch answered 401": wrap
    * window.fetch while the app is open. Every call site (FrontDesk, the
@@ -13247,10 +13221,9 @@ function AuthGate() {
    * it is not the device session gone. One carrying `reason: "staff"`
    * is a write refused for want of a Mindbody sign-in (T50: the server
    * restarted or the two hours ran out): the teacher is dropped and
-   * the sign-in gate comes back, with the device still open. Any other
-   * 401 is the lock. */
+   * the sign-in gate comes back. Any other 401 is the device cookie
+   * expired or revoked, and the same sign-in issues a new one (T310). */
   useEffect(() => {
-    if (phase !== "open") return;
     const original = window.fetch;
     window.fetch = async (...args: Parameters<typeof window.fetch>) => {
       /* T246: a write to our own API is counted while it is on the
@@ -13271,8 +13244,7 @@ function AuthGate() {
         if (
           response.status === 401 &&
           url.origin === window.location.origin &&
-          url.pathname.startsWith("/api/") &&
-          url.pathname !== "/api/login"
+          url.pathname.startsWith("/api/")
         ) {
           const body = await response
             .clone()
@@ -13284,7 +13256,8 @@ function AuthGate() {
             );
             setTeacher(null);
           } else if (!body || body.reason !== "teacher") {
-            setPhase("locked");
+            setGateNotice(null);
+            setTeacher(null);
           }
         }
       } catch {
@@ -13295,10 +13268,8 @@ function AuthGate() {
     return () => {
       window.fetch = original;
     };
-  }, [phase]);
+  }, []);
 
-  if (phase === "checking") return null;
-  if (phase === "locked") return <LockScreen />;
   if (teacher === undefined) return null;
   /* T50: the sign-in gate. The roster, search and Buy are not rendered
    * until someone is signed in; the same form as the account modal,

@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
  * dialog asks this on EVERY comp, regardless of POS_PIN (Pete: "comp just
  * let me right through without entering a PIN ... that's exactly what we
  * don't want"). Behind the device session, rate-limited on its own
- * counter like /api/login: five misses, thirty seconds.
+ * counter: five misses, thirty seconds.
  *
  * A miss is 401 with `reason: "teacher"`, which the page's fetch wrapper
  * reads as the dialog's own business rather than the device lock. No PIN
@@ -35,7 +35,7 @@ export async function POST(request: Request) {
   const actor = await requireActor(request);
   if (actor.denied) return actor.denied;
 
-  /* Claim before the first await, as /api/login does. */
+  /* Claim before the first await. */
   const lockedFor = claimVerifyAttempt();
   if (lockedFor > 0) {
     return NextResponse.json(

@@ -1514,6 +1514,12 @@ which needs nothing afterwards.
   pass expiring more than five years out (free and teacher passes: 2042,
   2843) shows no date on any screen, the customer display included.
   Display only, one rule in `src/lib/passexpiry.ts`.
+- [x] **T310 The counter PIN is gone; a teacher's sign-in opens the
+  browser.** Built 2026-12-27 (Pete: it "absolutely needs to be removed as
+  a barrier"), the day `POS_PIN` was set and stopped him at the door. A
+  Mindbody sign-in now sets T21's 30-day device cookie, so a new browser
+  meets one screen instead of two and client reads stay closed to
+  strangers. The lock is on with `POS_SESSION_SECRET` or `POS_PIN`.
 - [ ] **T237 Hardware day.** Buy and pair the Terminal, the production
   token, `POS_READER_LIVE=true`. **Never `POS_WRITE_CLIENT_IDS` while the
   studio is open**: it suppresses every write for every other client,
