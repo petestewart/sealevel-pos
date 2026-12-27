@@ -7058,7 +7058,7 @@ function PaymentPanel(props: {
     ? /* The canvas's line (0.2): the sale is on the studio, and since
          T43 the reason sits beside it so what was written is on the
          surface before Charge. */
-      `Nothing to pay, on the studio. Comped: ${compReasonLine(comp.reason)}. By ${comp.teacher.name}.`
+      `Comped: ${compReasonLine(comp.reason)}. By ${comp.teacher.name}.`
     : comp !== null && firstLineProblem === null && (dueCents === null || dueCents <= 0 || lines.length === 0)
       ? /* T79: a partial discount, before a tender is chosen: what is
            off and why, then the ordinary lines take over. */
@@ -8066,7 +8066,17 @@ function PaymentPanel(props: {
               />
 
               <div className="pay-foot">
-                <p className="pay-quiet">{tenderNote || " "}</p>
+                {/* T308: a comp was armed, taken for finished, and never
+                    sent. Until the sale is written, say so in the warn
+                    pair, and only while the button named is tappable. */}
+                <p className="pay-quiet">
+                  {comped && primaryOn && !charging ? (
+                    <strong className="pay-unfinished" role="status">
+                      Not finished yet. Tap Finalize Sale.
+                    </strong>
+                  ) : null}
+                  {tenderNote || " "}
+                </p>
                 <button
                   className={discounted ? "comp-hold on" : "comp-hold"}
                   disabled={charging}
@@ -8938,12 +8948,12 @@ function PaymentPanel(props: {
                       fullBlockedByGiftCard
                         ? "A gift card cannot be given away for nothing"
                         : draftFull
-                          ? "Comp this sale"
-                          : "Discount this sale"
+                          ? "Apply the comp to this ticket"
+                          : "Apply the discount to this ticket"
                     }
                     onClick={confirmComp}
                   >
-                    {draftFull ? "Comp" : "Discount"}
+                    {draftFull ? "Apply comp" : "Apply discount"}
                   </button>
                 </div>
               </>

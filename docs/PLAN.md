@@ -1503,6 +1503,13 @@ which needs nothing afterwards.
   refused sign-up, reactivate, waiver, book, check in). Owed: the first
   real `Active: true` write on site 471 (Mindbody's `Test: true` accepted
   it on the dummy client; nobody has watched it wake an archived one).
+- [x] **T308 An applied comp says it is not finished.** Built 2026-12-27,
+  after a comp was applied, taken for done, and lost with the ticket on a
+  reload. The dialog's last button reads "Apply comp" (or "Apply
+  discount"), and a comped ticket says "Not finished yet. Tap Finalize
+  Sale." beside that button until the sale is sent. Same day, `POS_PIN`
+  was set on production: it had been empty, so `/api/devlog` and the
+  client reads answered anybody with the address.
 - [ ] **T237 Hardware day.** Buy and pair the Terminal, the production
   token, `POS_READER_LIVE=true`. **Never `POS_WRITE_CLIENT_IDS` while the
   studio is open**: it suppresses every write for every other client,
