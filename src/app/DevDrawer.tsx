@@ -611,6 +611,7 @@ function SettingsPanel({
       <DisplayPanel open={open} />
       <ConfirmSalePanel open={open} admin={mode?.targetAdmin === true} />
       <ContractSignaturePanel open={open} admin={mode?.targetAdmin === true} />
+      <TeacherPinsPanel open={open} admin={mode?.targetAdmin === true} />
       <DisplayTypedCardPanel open={open} admin={mode?.targetAdmin === true} />
       <CardReaderPanel open={open} admin={mode?.targetAdmin === true} />
       <AutoPromoPanel open={open} admin={mode?.targetAdmin === true} />
@@ -967,7 +968,7 @@ function ConfirmSalePanel({
       setAsking(false);
       setDone(
         next
-          ? "On. Every sale now waits for the customer to approve it, or for a teacher's PIN."
+          ? "On. Every sale now waits for the customer to approve it, or for the teacher to approve it."
           : "Off. Charge charges, as before.",
       );
       await load();
@@ -990,7 +991,7 @@ function ConfirmSalePanel({
           ? "Stored setting."
           : `From ${info.envVar} in the server environment.`}{" "}
         {on
-          ? "The Charge tap puts the ticket on the customer screen first, and the server refuses a charge the customer has not approved. A teacher's PIN stands in when the screen cannot be used."
+          ? "The Charge tap puts the ticket on the customer screen first, and the server refuses a charge the customer has not approved. The teacher's own approval stands in when the screen cannot be used."
           : "Charge charges, and the customer screen shows the ticket and the thank you only."}
       </p>
       {done ? <p className="dev-changed">{done}</p> : null}
@@ -1133,7 +1134,7 @@ function ContractSignaturePanel({
       setAsking(false);
       setDone(
         next
-          ? "On. A membership now needs the customer's signature on their screen, or a teacher's PIN."
+          ? "On. A membership now needs the customer's signature on their screen, or the teacher's own approval."
           : "Off. A membership sells as it did before, with no signature.",
       );
       await load();
@@ -1156,7 +1157,7 @@ function ContractSignaturePanel({
           ? "Stored setting."
           : `From ${info.envVar} in the server environment (unset means on).`}{" "}
         {on
-          ? "The membership dialog puts the contract on the customer screen to sign, and the server refuses a membership nobody signed. A teacher's PIN stands in when the screen cannot be used."
+          ? "The membership dialog puts the contract on the customer screen to sign, and the server refuses a membership nobody signed. The teacher's own approval stands in when the screen cannot be used."
           : "A membership sells with no signature asked for, and the customer screen is not used."}
       </p>
       {done ? <p className="dev-changed">{done}</p> : null}
@@ -1207,6 +1208,161 @@ function ContractSignaturePanel({
               }}
             >
               {on ? "Turn off signatures" : "Turn on signatures"}
+            </button>
+          </div>
+        )
+      ) : null}
+    </>
+  );
+}
+
+/* --- Teacher PINs (T313): off by default; on brings every PIN pad back. */
+
+interface TeacherPinsInfo {
+  teacherPinsRequired: boolean;
+  teacherPinsRequiredSource: string;
+  envVar: string;
+  configured: boolean;
+  available: boolean;
+}
+
+function TeacherPinsPanel({
+  open,
+  admin,
+}: {
+  open: boolean;
+  admin: boolean;
+}) {
+  const [info, setInfo] = useState<TeacherPinsInfo | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      /* Everyone reads the line from /api/config; an admin reads the
+       * fuller answer, which says whether there is a store to write
+       * to. */
+      const res = await fetch(
+        admin ? "/api/admin/teacher-pins-required" : "/api/config",
+      );
+      if (!res.ok) return;
+      const body = await res.json();
+      setInfo({
+        teacherPinsRequired: body.teacherPinsRequired === true,
+        teacherPinsRequiredSource: String(
+          body.teacherPinsRequiredSource ?? "env",
+        ),
+        envVar: String(body.envVar ?? "POS_REQUIRE_TEACHER_PINS"),
+        configured: body.configured !== false,
+        available: body.available !== false,
+      });
+    } catch {
+      /* The block stays quiet; nothing else depends on it. */
+    } finally {
+      setLoaded(true);
+    }
+  }, [admin]);
+
+  useEffect(() => {
+    if (!open) return;
+    void load();
+  }, [load, open]);
+
+  const setTo = async (next: boolean) => {
+    setBusy(true);
+    setError(null);
+    setDone(null);
+    try {
+      const res = await fetch("/api/admin/teacher-pins-required", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ on: next }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(String(body?.error ?? `HTTP ${res.status}`));
+        return;
+      }
+      setAsking(false);
+      setDone(
+        next
+          ? "On. Discounts, negative balances, waiver skips and other approvals ask for the teacher's own approval."
+          : "Off. Nothing asks for a PIN; approvals go under whoever is signed in.",
+      );
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!loaded || info === null) return null;
+  const on = info.teacherPinsRequired;
+  const stored = info.teacherPinsRequiredSource === "setting";
+  return (
+    <>
+      <div className="dev-label">teacher PINs</div>
+      <p className="muted">
+        {on ? "On" : "Off"}.{" "}
+        {stored
+          ? "Stored setting."
+          : `From ${info.envVar} in the server environment (unset means off).`}{" "}
+        {on
+          ? "Discounts, negative balances, waiver skips and other approvals ask for the teacher's own approval."
+          : "Nothing asks for a PIN. Approvals are recorded under whoever is signed in."}
+      </p>
+      {done ? <p className="dev-changed">{done}</p> : null}
+      {error ? <p className="dev-target-error">{error}</p> : null}
+      {admin ? (
+        !info.configured || !info.available ? (
+          <p className="muted">
+            {info.configured
+              ? `The database is not answering, so ${info.envVar} in the server environment decides and this cannot be changed here.`
+              : `No database configured (DATABASE_URL unset), so ${info.envVar} in the server environment decides and this cannot be changed here.`}
+          </p>
+        ) : asking ? (
+          <div className="dev-target-ask">
+            <p className="dev-target-question">
+              {on
+                ? "Stop asking for teacher PINs on every iPad?"
+                : "Ask for a teacher PIN on every approval, on every iPad?"}
+            </p>
+            <div className="dev-target-buttons">
+              <button
+                type="button"
+                className="dev-target-btn"
+                disabled={busy}
+                onClick={() => setAsking(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="dev-target-btn dev-target-go"
+                disabled={busy}
+                onClick={() => void setTo(!on)}
+              >
+                {busy ? "Saving" : on ? "Yes, turn it off" : "Yes, turn it on"}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="dev-target-buttons">
+            <button
+              type="button"
+              className="dev-target-btn"
+              disabled={busy}
+              onClick={() => {
+                setError(null);
+                setDone(null);
+                setAsking(true);
+              }}
+            >
+              {on ? "Turn off PINs" : "Turn on PINs"}
             </button>
           </div>
         )

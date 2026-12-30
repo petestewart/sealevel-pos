@@ -6,6 +6,7 @@ import ReaderPair from "./ReaderPair";
 import SalesSheet from "./SalesSheet";
 import PasswordInput from "./PasswordInput";
 import PinModal from "./PinModal";
+import { usePinsRequired } from "./pins";
 import { ReloadApp } from "./UpdateBanner";
 
 /**
@@ -133,6 +134,8 @@ export default function StaffModal({
    *  was not sent). Shown where a wrong password would be. */
   notice?: string | null;
 }) {
+  /** T313: whether approvals ask for a PIN at all. */
+  const withPin = usePinsRequired();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -396,7 +399,7 @@ export default function StaffModal({
               hours.
             </p>
             {msg ? <p className="reason-note">{msg}</p> : null}
-            {hasPin === null ? (
+            {withPin && hasPin === null ? (
               <p className="reason-note">
                 PINs are unavailable on this counter, so there is none to
                 set. A comp needs the database.
@@ -424,7 +427,7 @@ export default function StaffModal({
               </button>
             ) : null}
             <div className="modal-actions">
-              {hasPin === true || hasPin === false ? (
+              {withPin && (hasPin === true || hasPin === false) ? (
                 <button
                   className="modal-cancel"
                   disabled={busy}

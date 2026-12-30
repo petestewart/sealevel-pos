@@ -204,7 +204,7 @@ export async function giveNoChargeCredit(
   const pinRefused = () =>
     NextResponse.json(
       {
-        error: "Enter your PIN to give credit at no charge. Nothing was given.",
+        error: "That approval ran out. Try again to give credit at no charge. Nothing was given.",
         reason: "teacher",
         stage: "method",
       },

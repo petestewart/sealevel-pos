@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { APPROVE_PURPOSE, isPinShape, PIN_MAX, PIN_MIN } from "@/lib/comp";
 
+import { notePinsRequired, usePinsRequired } from "./pins";
+
 import type { CompPurpose } from "@/lib/auth";
 
 /**
@@ -52,6 +54,8 @@ export default function ApprovalDialog(props: {
   note?: string;
 }) {
   const { because, onCancel, onArmed } = props;
+  /** T313: off, this is a plain yes/no box under the signed-in name. */
+  const withPin = usePinsRequired();
   const purpose = props.purpose ?? APPROVE_PURPOSE;
   const title = props.title ?? "Approve this sale yourself";
   const note =
@@ -87,7 +91,7 @@ export default function ApprovalDialog(props: {
 
   const submit = useCallback(async () => {
     const digits = pinRef.current;
-    if (busyRef.current || !isPinShape(digits)) return;
+    if (busyRef.current || (withPin && !isPinShape(digits))) return;
     busyRef.current = true;
     setBusy(true);
     setMsg(null);
@@ -97,7 +101,7 @@ export default function ApprovalDialog(props: {
         headers: { "content-type": "application/json" },
         /* The PURPOSE is signed into the token (T94 review), so a PIN
          * typed here approves a sale and authorizes nothing else. */
-        body: JSON.stringify({ pin: digits, purpose }),
+        body: JSON.stringify(withPin ? { pin: digits, purpose } : { purpose }),
       });
       const body = await res.json().catch(() => ({}));
       pinRef.current = "";
@@ -115,6 +119,11 @@ export default function ApprovalDialog(props: {
         });
         return;
       }
+      if (body?.pinRequired === true) {
+        /* T313: PINs were switched on since this page last heard. */
+        notePinsRequired(true);
+        return;
+      }
       if (res.status === 429) {
         const secs = Number(body?.retryAfterSeconds ?? 30);
         setLockedUntil(Date.now() + (Number.isFinite(secs) ? secs : 30) * 1000);
@@ -128,7 +137,7 @@ export default function ApprovalDialog(props: {
         setMsg(
           typeof body?.error === "string"
             ? body.error
-            : "Could not check that PIN. Try again.",
+            : "That did not go through. Try again.",
         );
       }
     } catch {
@@ -139,7 +148,7 @@ export default function ApprovalDialog(props: {
       busyRef.current = false;
       setBusy(false);
     }
-  }, [onArmed, purpose]);
+  }, [onArmed, purpose, withPin]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -178,9 +187,9 @@ export default function ApprovalDialog(props: {
         onClick={(e) => e.stopPropagation()}
       >
         <p className="modal-title">{title}</p>
-        <p className="reason-sub">{because} Enter your PIN.</p>
+        <p className="reason-sub">{because}{withPin ? " Enter your PIN." : ""}</p>
         <p className="reason-note muted-note">{note}</p>
-        <div
+        {withPin ? <div
           key={`dots-${shake}`}
           className={
             msg !== null && lockedFor === 0 && pin === ""
@@ -195,7 +204,7 @@ export default function ApprovalDialog(props: {
               className={i < pin.length ? "lock-dot" : "lock-dot empty"}
             />
           ))}
-        </div>
+        </div> : null}
         {lockedFor > 0 ? (
           <p className="lock-msg">Too many attempts. Try again in {lockedFor}s.</p>
         ) : msg ? (
@@ -205,7 +214,7 @@ export default function ApprovalDialog(props: {
             &nbsp;
           </p>
         )}
-        <div className="pad-keys">
+        {withPin ? <div className="pad-keys">
           {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((k) => (
             <button
               key={k}
@@ -232,22 +241,26 @@ export default function ApprovalDialog(props: {
             0
           </button>
           <span aria-hidden="true" />
-        </div>
+        </div> : null}
         <div className="modal-actions">
           <button className="modal-cancel" disabled={busy} onClick={onCancel}>
             Cancel
           </button>
           <button
             className="modal-confirm go"
-            disabled={busy || lockedFor > 0 || pin.length < PIN_MIN}
+            disabled={
+              busy || lockedFor > 0 || (withPin && pin.length < PIN_MIN)
+            }
             title={
-              pin.length < PIN_MIN
+              !withPin
+                ? title
+                : pin.length < PIN_MIN
                 ? `Enter ${PIN_MIN} to ${PIN_MAX} digits`
                 : "Check this PIN"
             }
             onClick={() => void submit()}
           >
-            {busy ? "Checking..." : "Done"}
+            {busy ? "Checking..." : withPin ? "Done" : "Yes, go ahead"}
           </button>
         </div>
       </div>

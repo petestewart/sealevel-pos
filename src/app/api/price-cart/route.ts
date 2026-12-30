@@ -132,7 +132,7 @@ export async function POST(request: Request) {
     const teacher = verifyCompToken(asked.token, OVERRIDE_PURPOSE);
     if (teacher === null) {
       return NextResponse.json(
-        { error: "Enter your PIN to override this pass.", reason: "teacher" },
+        { error: "That approval ran out. Try again to override this pass.", reason: "teacher" },
         { status: 401 },
       );
     }

@@ -6,6 +6,7 @@ import {
   customerConfirmsSale,
   signupMode,
 } from "@/lib/approval";
+import { teacherPinsRequired } from "@/lib/pinsetting";
 import { authRequired, isAuthenticated } from "@/lib/auth";
 import {
   BANNER_SETTING_KEY,
@@ -190,6 +191,15 @@ export async function GET(request: Request) {
       return {
         contractRequiresSignature: rule.on,
         contractRequiresSignatureSource: rule.source,
+      };
+    })()),
+    /* T313: whether approvals ask for a teacher's PIN (default off).
+     * The browser's copy draws the pads; /api/teacher/verify decides. */
+    ...(await (async () => {
+      const pins = await teacherPinsRequired();
+      return {
+        teacherPinsRequired: pins.on,
+        teacherPinsRequiredSource: pins.source,
       };
     })()),
     /* T241: whether a student may type a card on the customer screen

@@ -8,6 +8,7 @@ import {
   requireSession,
 } from "@/lib/auth";
 import { requireActor } from "@/lib/actor";
+import { teacherPinsRequired } from "@/lib/pinsetting";
 import { isPinShape, PIN_MAX, PIN_MIN, verifyTeacherPin } from "@/lib/teacherpins";
 
 export const dynamic = "force-dynamic";
@@ -34,18 +35,6 @@ export async function POST(request: Request) {
    * 401 reason staff, and the gate comes back. */
   const actor = await requireActor(request);
   if (actor.denied) return actor.denied;
-
-  /* Claim before the first await. */
-  const lockedFor = claimVerifyAttempt();
-  if (lockedFor > 0) {
-    return NextResponse.json(
-      {
-        error: "too many attempts",
-        retryAfterSeconds: Math.ceil(lockedFor / 1000),
-      },
-      { status: 429 },
-    );
-  }
 
   let pin: unknown;
   let purposeRaw: unknown;
@@ -76,6 +65,35 @@ export async function POST(request: Request) {
     );
   }
   const purpose = purposeRaw === undefined ? "comp" : purposeRaw;
+  /* T313: with PINs off, the signed-in teacher's own tap is the
+   * approval. The token is the same one-shot, single-purpose value, so
+   * nothing that reads it changes. A PIN sent by a stale page is ignored. */
+  if (!(await teacherPinsRequired()).on) {
+    const teacher = { id: actor.session.staffId, name: actor.session.name };
+    return NextResponse.json({
+      ok: true,
+      teacher,
+      token: issueCompToken(teacher, purpose),
+    });
+  }
+  if (pin === undefined) {
+    return NextResponse.json(
+      { error: "Enter your PIN.", reason: "teacher", pinRequired: true },
+      { status: 400 },
+    );
+  }
+
+  /* Claim before the PIN is looked at. */
+  const lockedFor = claimVerifyAttempt();
+  if (lockedFor > 0) {
+    return NextResponse.json(
+      {
+        error: "too many attempts",
+        retryAfterSeconds: Math.ceil(lockedFor / 1000),
+      },
+      { status: 429 },
+    );
+  }
   if (!isPinShape(pin)) {
     return NextResponse.json(
       { error: `pin must be ${PIN_MIN} to ${PIN_MAX} digits` },

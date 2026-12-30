@@ -377,7 +377,7 @@ async function purchaseContractPost(request: Request) {
         return NextResponse.json(
           {
             error:
-              "Enter your PIN to sell this membership without a signature.",
+              "That approval ran out. Try again to sell this membership without a signature.",
             reason: "teacher",
           },
           { status: 401 },
@@ -404,8 +404,8 @@ async function purchaseContractPost(request: Request) {
         return refuse(
           screen.paired && screen.connected
             ? "The customer has not signed this contract on the customer screen."
-            : "No customer screen is paired, so this membership needs your " +
-                "PIN to sell without a signature.",
+            : "No customer screen is paired, so this membership can only " +
+                "be sold without a signature.",
         );
       }
       const held = await loadRequest(wanted);

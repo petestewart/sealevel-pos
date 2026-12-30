@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { CompPurpose } from "@/lib/auth";
+import { notePinsRequired, usePinsRequired } from "./pins";
 import { isPinShape, PIN_MAX, PIN_MIN } from "@/lib/comp";
 import {
   waiverOverrideTitle,
@@ -68,6 +69,8 @@ export default function WaiverOverrideDialog(props: {
   copy?: ReasonPinCopy;
 }) {
   const { flow, name, onCancel, onArmed, copy } = props;
+  /** T313: off, only the reason is asked for. */
+  const withPin = usePinsRequired();
   const purpose: CompPurpose = copy?.purpose ?? WAIVER_PURPOSE;
   const [pin, setPin] = useState("");
   const pinRef = useRef("");
@@ -105,7 +108,11 @@ export default function WaiverOverrideDialog(props: {
     const why = reasonRef.current.trim();
     /* Both, every time: a PIN with no reason is not an override, and a
      * reason with no PIN authorizes nothing. */
-    if (busyRef.current || !isPinShape(digits) || !waiverReasonValid(why)) {
+    if (
+      busyRef.current ||
+      (withPin && !isPinShape(digits)) ||
+      !waiverReasonValid(why)
+    ) {
       return;
     }
     busyRef.current = true;
@@ -117,7 +124,7 @@ export default function WaiverOverrideDialog(props: {
         headers: { "content-type": "application/json" },
         /* The PURPOSE is signed into the token (T94 review), so a PIN
          * typed here goes past a waiver and authorizes nothing else. */
-        body: JSON.stringify({ pin: digits, purpose }),
+        body: JSON.stringify(withPin ? { pin: digits, purpose } : { purpose }),
       });
       const body = await res.json().catch(() => ({}));
       pinRef.current = "";
@@ -139,6 +146,11 @@ export default function WaiverOverrideDialog(props: {
         });
         return;
       }
+      if (body?.pinRequired === true) {
+        /* T313: PINs were switched on since this page last heard. */
+        notePinsRequired(true);
+        return;
+      }
       if (res.status === 429) {
         const secs = Number(body?.retryAfterSeconds ?? 30);
         setLockedUntil(Date.now() + (Number.isFinite(secs) ? secs : 30) * 1000);
@@ -152,7 +164,7 @@ export default function WaiverOverrideDialog(props: {
         setMsg(
           typeof body?.error === "string"
             ? body.error
-            : "Could not check that PIN. Try again.",
+            : "That did not go through. Try again.",
         );
       }
     } catch {
@@ -163,7 +175,7 @@ export default function WaiverOverrideDialog(props: {
       busyRef.current = false;
       setBusy(false);
     }
-  }, [onArmed, purpose]);
+  }, [onArmed, purpose, withPin]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -218,11 +230,11 @@ export default function WaiverOverrideDialog(props: {
             dots and keys on the right), one in portrait, so the whole pad
             fits an iPad either way with every key 64px and nothing under
             the Cancel/Done row. */}
-        <div className="wo-body">
+        <div className={withPin ? "wo-body" : "wo-body no-pin"}>
         <div className="wo-left">
         <p className="reason-sub">
           {copy?.sub ??
-            "The student has not signed the waiver. Your PIN and a reason are recorded on their profile."}
+            "The student has not signed the waiver. Your name and a reason are recorded on their profile."}
         </p>
         <p className="reason-note muted-note">{name}</p>
         <label className="wo-label" htmlFor="waiver-override-reason">
@@ -243,7 +255,7 @@ export default function WaiverOverrideDialog(props: {
         />
         </div>
         <div className="wo-right">
-        <div
+        {withPin ? <div
           key={`dots-${shake}`}
           className={
             msg !== null && lockedFor === 0 && pin === ""
@@ -258,7 +270,7 @@ export default function WaiverOverrideDialog(props: {
               className={i < pin.length ? "lock-dot" : "lock-dot empty"}
             />
           ))}
-        </div>
+        </div> : null}
         {lockedFor > 0 ? (
           <p className="lock-msg">Too many attempts. Try again in {lockedFor}s.</p>
         ) : msg ? (
@@ -268,7 +280,7 @@ export default function WaiverOverrideDialog(props: {
             &nbsp;
           </p>
         )}
-        <div className="pad-keys">
+        {withPin ? <div className="pad-keys">
           {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((k) => (
             <button
               key={k}
@@ -295,7 +307,7 @@ export default function WaiverOverrideDialog(props: {
             0
           </button>
           <span aria-hidden="true" />
-        </div>
+        </div> : null}
         </div>
         </div>
         <div className="modal-actions">
@@ -305,12 +317,17 @@ export default function WaiverOverrideDialog(props: {
           <button
             className="modal-confirm go"
             disabled={
-              busy || lockedFor > 0 || pin.length < PIN_MIN || !reasonOk
+              busy ||
+              lockedFor > 0 ||
+              (withPin && pin.length < PIN_MIN) ||
+              !reasonOk
             }
             title={
               !reasonOk
                 ? "Write a reason first"
-                : pin.length < PIN_MIN
+                : !withPin
+                  ? title
+                  : pin.length < PIN_MIN
                   ? `Enter ${PIN_MIN} to ${PIN_MAX} digits`
                   : "Check this PIN"
             }

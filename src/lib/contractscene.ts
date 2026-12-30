@@ -178,7 +178,7 @@ export async function buildContractScene(input: {
       reason: "noterms",
       error:
         "This membership has no terms written in Mindbody, so there is " +
-        "nothing for the customer to sign. Sell it with your PIN, or add " +
+        "nothing for the customer to sign. Sell it without a signature, or add " +
         "the terms in Mindbody.",
     };
   }

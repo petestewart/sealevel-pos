@@ -1,5 +1,6 @@
 "use client";
 
+import { notePinsRequired, usePinsRequired } from "./pins";
 import {
   Fragment,
   useCallback,
@@ -2806,6 +2807,10 @@ function PaymentPanel(props: {
    *  build. Nothing arms until the button on the ready step is tapped
    *  with both drafts complete and, since T48, a PIN verified. */
   const [reasonOpen, setReasonOpen] = useState(false);
+  const reasonOpenRef = useRef(false);
+  reasonOpenRef.current = reasonOpen;
+  /** T313: whether approvals ask for a PIN at all. */
+  const withPin = usePinsRequired();
   const [reasonDraft, setReasonDraft] = useState<CompDraft>(EMPTY_COMP_DRAFT);
   const [discountDraft, setDiscountDraft] = useState<DiscountDraft>(
     EMPTY_DISCOUNT_DRAFT,
@@ -3663,7 +3668,11 @@ function PaymentPanel(props: {
    * now carries the balance whatever it is; the note only says what a
    * charge past it takes. */
   const creditNote =
-    balance !== null && balance > 0 ? null : "Requires a PIN";
+    balance !== null && balance > 0
+      ? null
+      : withPin
+        ? "Requires a PIN"
+        : "Goes below zero";
 
   /**
    * Whether Account is OFFERED at all. T33 hid it with no balance (Pete,
@@ -5918,7 +5927,7 @@ function PaymentPanel(props: {
          * off, and the teacher gives it again from Add credit, PIN and
          * reason, which is the right price for trying twice (T48). */
         props.onNoChargeDropped(
-          "The PIN for the no-charge credit was used or ran out, so the " +
+          "The approval for the no-charge credit was used or ran out, so the " +
             "line came off the ticket. This tap gave nothing. If an " +
             "earlier try said it may have gone through, check their " +
             "account balance before giving it again from Add credit.",
@@ -5926,7 +5935,7 @@ function PaymentPanel(props: {
         setResult({
           kind: "error",
           message: String(
-            body?.error ?? "Enter your PIN to give credit at no charge. Nothing was given.",
+            body?.error ?? "The approval ran out. Nothing was given.",
           ),
         });
       } else if (
@@ -5953,8 +5962,19 @@ function PaymentPanel(props: {
               },
         );
         resetCompSteps();
-        setReasonStep("pin");
-        setPinMsg("Your PIN check ran out. Enter it again.");
+        if (withPin) {
+          setReasonStep("pin");
+          setPinMsg("Your PIN check ran out. Enter it again.");
+        } else {
+          /* T313: no PIN to ask for; the drafts are kept, so Apply is
+             one tap. */
+          setResult({
+            kind: "error",
+            message:
+              "The discount's approval ran out. Nothing was charged. " +
+              "Apply the discount again.",
+          });
+        }
         setReasonOpen(true);
         onModalChange(true);
       } else {
@@ -6635,6 +6655,8 @@ function PaymentPanel(props: {
     setOdEntry("");
     setOdMsg(null);
     setOdStep("pin");
+    /* T313: with PINs off the tap itself is the authorization. */
+    if (!withPin) void submitOverdraftPin();
   };
 
   const cancelOverdraftPin = () => {
@@ -6671,7 +6693,8 @@ function PaymentPanel(props: {
     const digits = odEntryRef.current;
     const line = padLine;
     const full = padDueCents;
-    if (odBusyRef.current || pinLockedFor > 0 || !isPinShape(digits)) return;
+    if (odBusyRef.current) return;
+    if (withPin && (pinLockedFor > 0 || !isPinShape(digits))) return;
     if (line === undefined || full === null || full <= 0) return;
     odBusyRef.current = true;
     setOdBusy(true);
@@ -6682,7 +6705,11 @@ function PaymentPanel(props: {
         headers: { "content-type": "application/json" },
         /* T94 review: what this PIN authorizes, signed into the token.
            A discount's token cannot stand in for it, nor it for one. */
-        body: JSON.stringify({ pin: digits, purpose: "overdraft" }),
+        body: JSON.stringify(
+          withPin
+            ? { pin: digits, purpose: "overdraft" }
+            : { purpose: "overdraft" },
+        ),
       });
       const body = await res.json().catch(() => ({}));
       odEntryRef.current = "";
@@ -6710,6 +6737,11 @@ function PaymentPanel(props: {
         dismissPad();
         return;
       }
+      if (body?.pinRequired === true) {
+        /* T313: PINs were switched on since this page last heard. */
+        notePinsRequired(true);
+        return;
+      }
       if (res.status === 429) {
         const secs = Number(body?.retryAfterSeconds ?? 30);
         setPinLockedUntil(
@@ -6718,12 +6750,12 @@ function PaymentPanel(props: {
         setPinNow(Date.now());
         setOdMsg(null);
       } else {
-        setOdMsg(String(body?.error ?? "That PIN was not accepted."));
+        setOdMsg(String(body?.error ?? "That was not accepted."));
       }
     } catch {
       odEntryRef.current = "";
       setOdEntry("");
-      setOdMsg("The PIN check did not answer. Try it again.");
+      setOdMsg("The server did not answer. Try it again.");
     } finally {
       odBusyRef.current = false;
       setOdBusy(false);
@@ -6830,6 +6862,8 @@ function PaymentPanel(props: {
     setPinMsg(null);
     setVerified(null);
     setReasonStep("pin");
+    /* T313: with PINs off, Apply is the approval. */
+    if (!withPin) void submitPin();
   };
   /** Back from the PIN step keeps the reason; the digits go. */
   const backToReason = () => {
@@ -6885,7 +6919,8 @@ function PaymentPanel(props: {
    *  the digits and says so; the lockout counts down under the dots. */
   const submitPin = async () => {
     const digits = pinEntryRef.current;
-    if (pinBusyRef.current || pinLockedFor > 0 || !isPinShape(digits)) return;
+    if (pinBusyRef.current) return;
+    if (withPin && (pinLockedFor > 0 || !isPinShape(digits))) return;
     pinBusyRef.current = true;
     setPinBusy(true);
     setPinMsg(null);
@@ -6893,7 +6928,7 @@ function PaymentPanel(props: {
       const res = await fetch("/api/teacher/verify", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ pin: digits }),
+        body: JSON.stringify(withPin ? { pin: digits } : {}),
       });
       const body = await res.json().catch(() => ({}));
       pinEntryRef.current = "";
@@ -6905,11 +6940,23 @@ function PaymentPanel(props: {
         typeof body?.token === "string" &&
         body.token.length > 0
       ) {
-        setVerified({
+        const who = {
           teacher: { id: body.teacher.id, name: String(body.teacher.name ?? "") },
           token: body.token,
-        });
+        };
+        /* Cancelled while the check was out: nothing arms. */
+        if (!reasonOpenRef.current) return;
+        if (!withPin) {
+          confirmComp(who);
+          return;
+        }
+        setVerified(who);
         setReasonStep("ready");
+        return;
+      }
+      if (body?.pinRequired === true) {
+        /* T313: PINs were switched on since this page last heard. */
+        notePinsRequired(true);
         return;
       }
       if (res.status === 429) {
@@ -6929,7 +6976,7 @@ function PaymentPanel(props: {
         setPinMsg(
           typeof body?.error === "string"
             ? body.error
-            : "Could not check that PIN. Try again.",
+            : "That did not go through. Try again.",
         );
       }
     } catch {
@@ -7059,7 +7106,7 @@ function PaymentPanel(props: {
     clearStaleResult();
     closeReason();
   };
-  const confirmComp = () => {
+  const confirmComp = (who = verified) => {
     const reason = draftToReason(reasonDraft);
     if (
       reason === null ||
@@ -7068,7 +7115,7 @@ function PaymentPanel(props: {
       /* T102: and never the 100% case with a card on the ticket. */
       fullBlockedByGiftCard ||
       charging ||
-      verified === null
+      who === null
     ) {
       return;
     }
@@ -7084,8 +7131,8 @@ function PaymentPanel(props: {
     setComp({
       discount: draftDiscount,
       reason,
-      teacher: verified.teacher,
-      token: verified.token,
+      teacher: who.teacher,
+      token: who.token,
     });
     setCompCleared(false);
     clearStaleResult();
@@ -7798,7 +7845,7 @@ function PaymentPanel(props: {
               <p className="pay-hint">
                 {freeCredit !== null
                   ? /* T259 */
-                    `Nothing to collect: ${money(freeCredit.cents / 100)} of credit is given at no charge on ${freeCredit.teacherName || "your"}${freeCredit.teacherName ? "'s" : ""} PIN. Reason: ${freeCredit.reason}`
+                    `Nothing to collect: ${money(freeCredit.cents / 100)} of credit is given at no charge by ${freeCredit.teacherName || "you"}. Reason: ${freeCredit.reason}`
                   : lines.length > 0
                   ? "Tap an amount to change it."
                   : "Choose how they are paying."}
@@ -8444,9 +8491,11 @@ function PaymentPanel(props: {
                   <span className="pad-kicker">Authorize</span>
                 </p>
                 <p className="pad-change muted-note">
-                  Teacher PIN to authorize a negative balance.
+                  {withPin
+                    ? "Teacher PIN to authorize a negative balance."
+                    : "This will result in a negative account balance."}
                 </p>
-                <div
+                {withPin ? <div
                   className="lock-dots pin-dots"
                   aria-label={`${odEntry.length} digits entered`}
                 >
@@ -8458,7 +8507,7 @@ function PaymentPanel(props: {
                       }
                     />
                   ))}
-                </div>
+                </div> : null}
                 {pinLockedFor > 0 ? (
                   <p className="lock-msg">
                     Too many attempts. Try again in {pinLockedFor}s.
@@ -8586,7 +8635,10 @@ function PaymentPanel(props: {
                   <button
                     key={k}
                     className="pad-key"
-                    disabled={odStep === "pin" && (odBusy || pinLockedFor > 0)}
+                    disabled={
+                      odStep === "pin" &&
+                      (!withPin || odBusy || pinLockedFor > 0)
+                    }
                     onClick={() =>
                       odStep === "pin" ? overdraftTap(k) : padTap(k)
                     }
@@ -8599,7 +8651,10 @@ function PaymentPanel(props: {
                 className="pad-key del"
                 aria-label="Delete last digit"
                 title="Delete"
-                disabled={odStep === "pin" && (odBusy || pinLockedFor > 0)}
+                disabled={
+                      odStep === "pin" &&
+                      (!withPin || odBusy || pinLockedFor > 0)
+                    }
                 onClick={() =>
                   odStep === "pin" ? overdraftTap("back") : padTap("back")
                 }
@@ -8614,16 +8669,20 @@ function PaymentPanel(props: {
                   <button
                     className="modal-confirm go"
                     disabled={
-                      odBusy || pinLockedFor > 0 || odEntry.length < PIN_MIN
+                      odBusy ||
+                      (withPin &&
+                        (pinLockedFor > 0 || odEntry.length < PIN_MIN))
                     }
                     title={
-                      odEntry.length < PIN_MIN
+                      !withPin
+                        ? "Try again"
+                        : odEntry.length < PIN_MIN
                         ? `Enter ${PIN_MIN} to ${PIN_MAX} digits`
                         : "Check this PIN"
                     }
                     onClick={() => void submitOverdraftPin()}
                   >
-                    {odBusy ? "Checking..." : "Done"}
+                    {odBusy ? "Checking..." : withPin ? "Done" : "Try again"}
                   </button>
                   <button
                     className="modal-cancel"
@@ -8688,7 +8747,7 @@ function PaymentPanel(props: {
             role="dialog"
             aria-modal="true"
             aria-label={
-              reasonStep === "pin"
+              reasonStep === "pin" && withPin
                 ? "Who is discounting this?"
                 : reasonStep === "enroll"
                   ? "Set up your PIN"
@@ -8842,7 +8901,7 @@ function PaymentPanel(props: {
                     ? `${client?.name ?? "This client"} holds a ${
                         staffMark?.kind === "trade" ? "trade" : "teacher"
                       } pass in Mindbody, so no PIN is needed.`
-                    : `${COMP_KIND_LABELS[reasonDraft.kind]} discount. No reason needed. A teacher's PIN is next.`}
+                    : `${COMP_KIND_LABELS[reasonDraft.kind]} discount. No reason needed.${withPin ? " A teacher's PIN is next." : ""}`}
                 </p>
               ) : (
               <>
@@ -8947,7 +9006,7 @@ function PaymentPanel(props: {
                       ? "Enter 1 to 100 percent"
                       : "Enter an amount"
                     : compValid(reasonDraft)
-                      ? presetNoPin
+                      ? presetNoPin || !withPin
                         ? "Apply the discount"
                         : "Next: a teacher's PIN"
                       : reasonDraft.kind === null
@@ -8956,7 +9015,7 @@ function PaymentPanel(props: {
                 }
                 onClick={toPinStep}
               >
-                {presetNoPin ? "Apply" : "Next"}
+                {presetNoPin || !withPin ? "Apply" : "Next"}
               </button>
             </div>
               </>
@@ -8968,7 +9027,33 @@ function PaymentPanel(props: {
                 Six slots for a 4 to 6 digit PIN, the amount pad's keys,
                 Done once four are in; a miss clears the digits and says
                 so, the lockout counts down in the same line. */}
-            {reasonStep === "pin" ? (
+            {/* T313: PINs off. The check is one round trip, so this is a
+                moment, and the place a failure is said. */}
+            {reasonStep === "pin" && !withPin ? (
+              <>
+                <p className="modal-title">Discount this sale</p>
+                <p className="reason-sub">
+                  {pinBusy ? "Applying..." : (pinMsg ?? "Not applied yet.")}
+                </p>
+                <div className="modal-actions">
+                  <button
+                    className="modal-cancel"
+                    disabled={pinBusy}
+                    onClick={backToReason}
+                  >
+                    Back
+                  </button>
+                  <button
+                    className="modal-confirm go"
+                    disabled={pinBusy}
+                    onClick={() => void submitPin()}
+                  >
+                    Try again
+                  </button>
+                </div>
+              </>
+            ) : null}
+            {reasonStep === "pin" && withPin ? (
               <>
                 <p className="modal-title">Who is discounting this?</p>
                 <p className="reason-sub">Enter a teacher's PIN.</p>
@@ -9097,7 +9182,7 @@ function PaymentPanel(props: {
                           ? "Apply the comp to this ticket"
                           : "Apply the discount to this ticket"
                     }
-                    onClick={confirmComp}
+                    onClick={() => confirmComp()}
                   >
                     {draftFull ? "Apply comp" : "Apply discount"}
                   </button>
@@ -9609,6 +9694,8 @@ function ContractDialog(props: {
    *  so." */
   onCardRefresh?: () => void;
 }) {
+  /** T313: whether approvals ask for a PIN at all. */
+  const withPin = usePinsRequired();
   const {
     contract,
     requiresSignature,
@@ -10521,13 +10608,15 @@ function ContractDialog(props: {
                   ? waitingForScreen
                     ? "Waiting for it to come free. The contract goes up by itself."
                     : sign.signup === true
-                      ? "Wait for them to finish, take the screen over, or sell it with your PIN."
-                      : "Wait for it, take it over, or sell it with your PIN."
+                      ? `Wait for them to finish, take the screen over, or sell it ${withPin ? "with your PIN" : "without a signature"}.`
+                      : `Wait for it, take it over, or sell it ${withPin ? "with your PIN" : "without a signature"}.`
                   : sign.stage === "offline"
-                    ? `${sign.why} This membership needs your PIN, or a screen to sign on.`
+                    ? `${sign.why} ${withPin ? "This membership needs your PIN, or a screen to sign on." : "Connect one to sign on, or sell it without a signature."}`
                     : sign.stage === "noterms"
                       ? sign.why
-                      : "Enter your PIN in the box."}
+                      : withPin
+                        ? "Enter your PIN in the box."
+                        : "Confirm it in the box."}
             </p>
             {sign.stage !== "pin" ? (
               <div className="approve-wait-buttons">
@@ -11016,6 +11105,8 @@ export default function SaleScreen(props: {
   /** T88: the pending check-in cannot happen any more, and why. */
   onPendingCheckInDrop?: (reason: "cart" | "client") => void;
 }) {
+  /** T313: whether approvals ask for a PIN at all. */
+  const withPin = usePinsRequired();
   const {
     open,
     onClose,
@@ -13670,6 +13761,7 @@ export default function SaleScreen(props: {
       .then((body) => {
         if (stopped || !body) return;
         setConfirmsSale(body.customerConfirmsSale === true);
+        notePinsRequired(body.teacherPinsRequired);
         setContractSignature(body.contractRequiresSignature !== false);
       })
       .catch(() => undefined);
@@ -16148,8 +16240,8 @@ export default function SaleScreen(props: {
                     {freeCreditArm !== null ? (
                       /* T259: given at no charge. */
                       <p className="muted-note">
-                        Given at no charge on {freeCreditArm.teacherName || "your"}
-                        {freeCreditArm.teacherName ? "'s" : ""} PIN: nothing is
+                        Given at no charge by {freeCreditArm.teacherName || "you"}:
+                        nothing is
                         taken. {money(freeCreditArm.cents / 100)} goes on{" "}
                         {client ? `${client.name}'s` : "the client's"} account.
                       </p>
@@ -16971,7 +17063,7 @@ export default function SaleScreen(props: {
                 <button
                   className="credit-free-btn"
                   aria-disabled={freeWhy !== null}
-                  title={freeWhy ?? "Give this credit at no charge, with your PIN and a reason"}
+                  title={freeWhy ?? "Give this credit at no charge, with a reason"}
                   onClick={() => {
                     if (freeWhy !== null) return;
                     setFreeAsk(creditEntryCents);
@@ -16987,7 +17079,7 @@ export default function SaleScreen(props: {
                   }
                 >
                   {freeWhy ??
-                    `${money(creditEntryCents / 100)} onto their account and nothing taken. Needs your PIN and a reason.`}
+                    `${money(creditEntryCents / 100)} onto their account and nothing taken. Needs ${withPin ? "your PIN and " : ""}a reason.`}
                 </p>
               </div>
             ) : null}
@@ -17005,7 +17097,7 @@ export default function SaleScreen(props: {
             purpose: NO_CHARGE_PURPOSE,
             kicker: "Give credit (no charge)",
             title: `Give ${money(freeAsk / 100)} credit`,
-            sub: "No money is taken. Your PIN and the reason are recorded on their profile.",
+            sub: "No money is taken. Your name and the reason are recorded on their profile.",
             placeholder: "Why is this credit free?",
           }}
           onCancel={() => setFreeAsk(null)}

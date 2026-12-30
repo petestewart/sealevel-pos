@@ -138,6 +138,21 @@ When THIS app is down, the teacher uses the Mindbody app and the existing
 reader. Blocked on Pete for the Square account (P6) and the Mindbody
 custom payment method (P7).
 
+**T313 (2026-12-30): teacher PINs are OFF by default**, a setting an
+admin can turn back on (Pete: "remove the need for teacher PINs
+altogether in the application, or make it a setting we can re-enable").
+`teacher_pins_required` in `app_settings`, drawer Settings "teacher PINs",
+`POS_REQUIRE_TEACHER_PINS` with nothing stored, a store that goes quiet
+keeps its last answer (`src/lib/pinsetting.ts`). Off, `/api/teacher/verify`
+signs the SAME one-shot, single-purpose token for the signed-in teacher
+with no PIN, so every route below still demands, spends and files it; the
+boxes keep their reason and a plain confirm, the keypads go, and nobody is
+asked to set a PIN up. **Wherever this file says an approval takes a PIN,
+that is the setting ON.** On, verify refuses a call with no PIN (400
+`pinRequired: true`) and the pads return; stored PINs are never deleted.
+A new approval must read `usePinsRequired()` (`src/app/pins.ts`) for what
+it draws and never skip the token.
+
 **T274 (2026-11-22): every money tap is logged and read back against
 Mindbody** (Pete: "just log every transaction to the DB ... verify MB is
 recording what we want it to"). `sale_log` (migration 20) gets one row per

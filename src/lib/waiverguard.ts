@@ -86,7 +86,7 @@ export function claimWaiverOverride(
     denied: NextResponse.json(
       {
         error:
-          "Enter your PIN to go ahead without a waiver. Nothing was written.",
+          "That approval ran out. Try again to go ahead without a waiver. Nothing was written.",
         reason: "teacher",
       },
       { status: 401 },
