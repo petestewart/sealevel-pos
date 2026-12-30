@@ -50,6 +50,7 @@ import {
 } from "./ClientProfileCard";
 import StaffModal, { type Teacher } from "./StaffModal";
 import PinModal from "./PinModal";
+import { notePinsRequired, pinsRequired, usePinsRequired } from "./pins";
 import ArchivedRows, {
   NO_ARCHIVED,
   showClientRow,
@@ -1149,6 +1150,8 @@ function FrontDesk({
   initialFlash?: string | null;
   onInitialFlashShown?: () => void;
 }) {
+  /** T313: whether approvals ask for a PIN at all. */
+  const withPin = usePinsRequired();
   const [classes, setClasses] = useState<ClassSummary[]>([]);
   const [activeId, setActiveId] = useState<number | null>(null);
   const [entries, setEntries] = useState<RosterEntry[]>([]);
@@ -2407,6 +2410,7 @@ function FrontDesk({
       .then((body) => {
         if (body) {
           setConfig(body);
+          notePinsRequired(body.teacherPinsRequired);
           /* T246: and which build the server runs now. */
           noteServerVersion(body.version);
         }
@@ -2419,6 +2423,7 @@ function FrontDesk({
       .then((r) => r.json())
       .then((body) => {
         setConfig(body);
+        notePinsRequired(body?.teacherPinsRequired);
         noteServerVersion(body?.version);
       })
       .catch(() => setConfig(null));
@@ -3772,8 +3777,8 @@ function FrontDesk({
       const teacher = String((ov as { teacher?: unknown }).teacher ?? "");
       flashBanner(
         noted
-          ? `${who} ${did} without a waiver, on ${teacher || "a teacher"}'s PIN. The reason is on their profile.`
-          : `${who} ${did} without a waiver, on ${teacher || "a teacher"}'s PIN, but the note did not save. The server log holds the reason.`,
+          ? `${who} ${did} without a waiver, approved by ${teacher || "a teacher"}. The reason is on their profile.`
+          : `${who} ${did} without a waiver, approved by ${teacher || "a teacher"}, but the note did not save. The server log holds the reason.`,
       );
     },
     [flashBanner],
@@ -12638,7 +12643,9 @@ function FrontDesk({
                       }
                       onClick={() => setPayOverdraftPin(true)}
                     >
-                      Charge to account with PIN
+                      {withPin
+                        ? "Charge to account with PIN"
+                        : "Charge to account"}
                     </button>
                     <p className="pay-overdraft-note">
                       This will result in a negative account balance.
@@ -12889,7 +12896,11 @@ function FrontDesk({
       {payDialog && payOverdraftPin ? (
         <ApprovalDialog
           purpose="overdraft"
-          title="Teacher PIN to authorize a negative balance"
+          title={
+            withPin
+              ? "Teacher PIN to authorize a negative balance"
+              : "Charge the account past its balance"
+          }
           because={
             payOverdraftAfter !== null
               ? `${payDialog.entry.name}'s account has ${money(
@@ -13185,7 +13196,10 @@ function AuthGate() {
         .then((body) => {
           if (!cancelled && body) setGateConfig(body);
           /* T246: the gate's answer counts as the page's first too. */
-          if (body) noteServerVersion(body.version);
+          if (body) {
+            noteServerVersion(body.version);
+            notePinsRequired(body.teacherPinsRequired);
+          }
         })
         .catch(() => undefined);
     void read();
@@ -13275,7 +13289,7 @@ function AuthGate() {
             setGateNotice(null);
             /* T80: false is "no PIN and one could be stored"; null is
              * "PINs are unavailable here", which prompts for nothing. */
-            if (t && hasPin === false) setPinPrompt(t);
+            if (t && hasPin === false && pinsRequired()) setPinPrompt(t);
             setTeacher(t);
           }}
         />

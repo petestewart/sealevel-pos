@@ -1,5 +1,6 @@
 "use client";
 
+import { notePinsRequired, usePinsRequired } from "./pins";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -97,6 +98,8 @@ export default function OverrideDialog(props: {
   onArmed: (armed: OverrideArmed) => void;
 }) {
   const { target, clientId, onCancel, onArmed } = props;
+  /** T313: off, the reason is followed straight by "Ask Mindbody". */
+  const withPin = usePinsRequired();
   const [step, setStep] = useState<Step>("reason");
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   const [pin, setPin] = useState("");
@@ -151,7 +154,7 @@ export default function OverrideDialog(props: {
 
   const submitPin = useCallback(async () => {
     const digits = pinRef.current;
-    if (pinBusyRef.current || !isPinShape(digits)) return;
+    if (pinBusyRef.current || (withPin && !isPinShape(digits))) return;
     pinBusyRef.current = true;
     setPinBusy(true);
     setPinMsg(null);
@@ -161,7 +164,11 @@ export default function OverrideDialog(props: {
         headers: { "content-type": "application/json" },
         /* T94 review: the PURPOSE is signed into the token, so a PIN
          * typed here authorizes an override and nothing else. */
-        body: JSON.stringify({ pin: digits, purpose: OVERRIDE_PURPOSE }),
+        body: JSON.stringify(
+          withPin
+            ? { pin: digits, purpose: OVERRIDE_PURPOSE }
+            : { purpose: OVERRIDE_PURPOSE },
+        ),
       });
       const body = await res.json().catch(() => ({}));
       pinRef.current = "";
@@ -183,6 +190,11 @@ export default function OverrideDialog(props: {
         setStep("ready");
         return;
       }
+      if (body?.pinRequired === true) {
+        /* T313: PINs were switched on since this page last heard. */
+        notePinsRequired(true);
+        return;
+      }
       if (res.status === 429) {
         const secs = Number(body?.retryAfterSeconds ?? 30);
         setLockedUntil(Date.now() + (Number.isFinite(secs) ? secs : 30) * 1000);
@@ -198,7 +210,7 @@ export default function OverrideDialog(props: {
         setPinMsg(
           typeof body?.error === "string"
             ? body.error
-            : "Could not check that PIN. Try again.",
+            : "That did not go through. Try again.",
         );
       }
     } catch {
@@ -209,7 +221,15 @@ export default function OverrideDialog(props: {
       pinBusyRef.current = false;
       setPinBusy(false);
     }
-  }, []);
+  }, [withPin]);
+
+  /** On from the reason: to the PIN pad, or with PINs off straight to the
+   *  check (the step still shows, so a failure has somewhere to be said). */
+  const toPin = () => {
+    setPinMsg(null);
+    setStep("pin");
+    if (!withPin) void submitPin();
+  };
 
   /* T48: the keyboard stands in for the pad on the PIN step only. */
   useEffect(() => {
@@ -271,7 +291,7 @@ export default function OverrideDialog(props: {
       if (res.ok && body?.ok === false && body?.suppressed === true) {
         setAttemptError(
           "This iPad is not writing to Mindbody right now, so the question " +
-            "was never asked. Nothing was charged and your PIN was not used.",
+            "was never asked. Nothing was charged.",
         );
         setStep("refused");
         return;
@@ -309,7 +329,7 @@ export default function OverrideDialog(props: {
       setAttemptError(
         `Could not reach the server: ${
           err instanceof Error ? err.message : String(err)
-        } Nothing was charged and your PIN was not used.`,
+        } Nothing was charged.`,
       );
       setStep("refused");
     } finally {
@@ -352,7 +372,9 @@ export default function OverrideDialog(props: {
         aria-modal="true"
         aria-label={
           step === "pin"
-            ? "Who is overriding this?"
+            ? withPin
+              ? "Who is overriding this?"
+              : "Override this pass"
             : step === "refused"
               ? attemptError !== null
                 ? "The question was not answered"
@@ -420,7 +442,7 @@ export default function OverrideDialog(props: {
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
-                  if (reasonValid) setStep("pin");
+                  if (reasonValid) toPin();
                 }
               }}
             />
@@ -435,10 +457,12 @@ export default function OverrideDialog(props: {
                   draft.kind === null
                     ? "Choose a reason"
                     : reasonValid
-                      ? "Next: your PIN"
+                      ? withPin
+                        ? "Next: your PIN"
+                        : "Next"
                       : `Write at least ${COMP_DETAIL_MIN} characters`
                 }
-                onClick={() => setStep("pin")}
+                onClick={toPin}
               >
                 Next
               </button>
@@ -448,9 +472,11 @@ export default function OverrideDialog(props: {
 
         {step === "pin" ? (
           <>
-            <p className="modal-title">Who is overriding this?</p>
-            <p className="reason-sub">Enter your PIN.</p>
-            <div
+            <p className="modal-title">
+              {withPin ? "Who is overriding this?" : "Override this pass"}
+            </p>
+            {withPin ? <p className="reason-sub">Enter your PIN.</p> : null}
+            {withPin ? <div
               key={`dots-${pinShake}`}
               className={
                 pinMsg !== null && lockedFor === 0 && pin === ""
@@ -465,7 +491,7 @@ export default function OverrideDialog(props: {
                   className={i < pin.length ? "lock-dot" : "lock-dot empty"}
                 />
               ))}
-            </div>
+            </div> : null}
             {lockedFor > 0 ? (
               <p className="lock-msg">
                 Too many attempts. Try again in {lockedFor}s.
@@ -477,7 +503,7 @@ export default function OverrideDialog(props: {
                 &nbsp;
               </p>
             )}
-            <div className="pad-keys">
+            {withPin ? <div className="pad-keys">
               {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((k) => (
                 <button
                   key={k}
@@ -504,7 +530,7 @@ export default function OverrideDialog(props: {
                 0
               </button>
               <span aria-hidden="true" />
-            </div>
+            </div> : null}
             <div className="modal-actions">
               <button
                 className="modal-cancel"
@@ -520,15 +546,19 @@ export default function OverrideDialog(props: {
               </button>
               <button
                 className="modal-confirm go"
-                disabled={pinBusy || lockedFor > 0 || pin.length < PIN_MIN}
+                disabled={
+                  pinBusy || lockedFor > 0 || (withPin && pin.length < PIN_MIN)
+                }
                 title={
-                  pin.length < PIN_MIN
+                  !withPin
+                    ? "Try again"
+                    : pin.length < PIN_MIN
                     ? `Enter ${PIN_MIN} to ${PIN_MAX} digits`
                     : "Check this PIN"
                 }
                 onClick={() => void submitPin()}
               >
-                {pinBusy ? "Checking..." : "Done"}
+                {pinBusy ? "Checking..." : withPin ? "Done" : "Try again"}
               </button>
             </div>
           </>

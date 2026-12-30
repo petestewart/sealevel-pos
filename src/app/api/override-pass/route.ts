@@ -84,7 +84,7 @@ export async function POST(request: Request) {
   const teacher = verifyCompToken(ask.token, OVERRIDE_PURPOSE);
   if (teacher === null) {
     return NextResponse.json(
-      { error: "Enter your PIN to override this pass.", reason: "teacher" },
+      { error: "That approval ran out. Try again to override this pass.", reason: "teacher" },
       { status: 401 },
     );
   }
@@ -191,7 +191,7 @@ export async function POST(request: Request) {
         {
           error:
             `Mindbody refused your login rather than the pass: ${message} ` +
-            "Nothing was charged and your PIN was not used.",
+            "Nothing was charged.",
           stage: "permission",
         },
         { status: 403 },

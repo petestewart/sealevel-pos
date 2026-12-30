@@ -127,7 +127,7 @@ export async function POST(request: Request) {
         : null;
     if (teacher === null) {
       return NextResponse.json(
-        { error: "Enter your PIN to discount this sale.", reason: "teacher" },
+        { error: "That approval ran out. Try again to discount this sale.", reason: "teacher" },
         { status: 401 },
       );
     }

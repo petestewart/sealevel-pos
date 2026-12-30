@@ -1558,6 +1558,13 @@ which needs nothing afterwards.
   prod for the dummy client: Drop In $28.00 less $20.00, and 1 Week
   Unlimited $115.00 less $20.00 too, because the Mindbody code applies to
   the whole Classes category.
+- [x] **T313 Teacher PINs are a setting, off by default.** Built
+  2026-12-30 (Pete: "remove the need for teacher PINs altogether in the
+  application, or make it a setting we can re-enable"). See CLAUDE.md.
+  Driven on the fake Mindbody with a real Postgres: a discount, a negative
+  balance, an unsigned membership and a waiver skip with no PIN, a
+  no-charge credit, then the setting on (no PIN and a wrong PIN
+  refused, the pad back) and off again.
 - [ ] **T237 Hardware day.** Buy and pair the Terminal, the production
   token, `POS_READER_LIVE=true`. **Never `POS_WRITE_CLIENT_IDS` while the
   studio is open**: it suppresses every write for every other client,

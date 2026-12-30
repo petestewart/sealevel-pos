@@ -1,5 +1,6 @@
 "use client";
 
+import { usePinsRequired } from "./pins";
 import type { ApprovalState } from "./useSaleApproval";
 
 /**
@@ -32,6 +33,11 @@ export default function ApprovalWait(props: {
   onPin: () => void;
 }) {
   const { approval, note, waitingForScreen } = props;
+  /** T313: the words follow whether a PIN is asked for. */
+  const withPin = usePinsRequired();
+  const approveWords = withPin
+    ? "approve the sale with your PIN"
+    : "approve the sale yourself";
   if (approval === null) {
     return note !== null ? <p className="approve-wait-sub">{note}</p> : null;
   }
@@ -50,7 +56,9 @@ export default function ApprovalWait(props: {
               ? "The customer screen is not connected."
               : approval.stage === "refused"
                 ? "The customer could not be asked."
-                : "Approving with your PIN"}
+                : withPin
+                  ? "Approving with your PIN"
+                  : "Approving it yourself"}
       </p>
       <p className="approve-wait-sub">
         {approval.stage === "waiting"
@@ -59,23 +67,27 @@ export default function ApprovalWait(props: {
             ? waitingForScreen
               ? "Waiting for it to come free. The ticket goes up by itself."
               : approval.signup === true
-                ? "Wait for them to finish, take the screen over, or approve the sale with your PIN."
+                ? `Wait for them to finish, take the screen over, or ${approveWords}.`
                 : approval.foreignApproval === true
                   ? /* T241 third review: another iPad's student is
                        answering, and that is not this teacher's to take.
                        An approval nobody is waiting on any more is
                        cleared by the server after a minute. */
-                    "Another iPad is waiting on it. Wait for it, or approve this sale with your PIN. If nobody is waiting on it, it clears by itself within a minute."
-                  : "Wait for it, take it over, or approve the sale with your PIN."
+                    `Another iPad is waiting on it. Wait for it, or ${approveWords}. If nobody is waiting on it, it clears by itself within a minute.`
+                  : `Wait for it, take it over, or ${approveWords}.`
             : approval.stage === "offline"
-              ? "This sale needs your PIN, or a screen to ask on."
+              ? withPin
+                ? "This sale needs your PIN, or a screen to ask on."
+                : "Approve the sale yourself, or connect a screen to ask on."
               : approval.stage === "refused"
                 ? /* T209 review: the SERVER's own sentence. A refusal a
                      teacher cannot read is a refusal they cannot act
                      on, and "not connected" over a connected screen
                      sends them to the wrong iPad. */
-                  `${approval.error} Charge again to try, or approve the sale with your PIN.`
-                : "Enter your PIN in the box."}
+                  `${approval.error} Charge again to try, or ${approveWords}.`
+                : withPin
+                  ? "Enter your PIN in the box."
+                  : "Confirm it in the box."}
       </p>
       {approval.stage !== "pin" ? (
         <div className="approve-wait-buttons">

@@ -1299,7 +1299,7 @@ async function runCheckout(
     if (overrideTeacher === null) {
       return NextResponse.json(
         {
-          error: "Enter your PIN to override this pass.",
+          error: "That approval ran out. Try again to override this pass.",
           reason: "teacher",
         },
         { status: 401 },
@@ -1317,7 +1317,7 @@ async function runCheckout(
         {
           error:
             "Sell the overridden pass on its own ticket, without gift " +
-            "cards on it. Nothing was charged and your PIN was not used.",
+            "cards on it. Nothing was charged.",
           stage: "method",
         },
         { status: 409 },
@@ -1329,7 +1329,7 @@ async function runCheckout(
           error:
             "An overridden pass cannot share a ticket with a line bought " +
             "for someone else. Sell them one after the other. Nothing was " +
-            "charged and your PIN was not used.",
+            "charged.",
           stage: "method",
         },
         { status: 409 },
@@ -1358,7 +1358,7 @@ async function runCheckout(
           error:
             "That pass is not on this ticket, so there is nothing to " +
             "override. Put it back on the ticket and try again. Nothing " +
-            "was charged and your PIN was not used.",
+            "was charged.",
           stage: "method",
         },
         { status: 409 },
@@ -1422,7 +1422,7 @@ async function runCheckout(
       if (approvalTeacher === null) {
         return NextResponse.json(
           {
-            error: "Enter your PIN to approve this sale.",
+            error: "That approval ran out. Try again to approve this sale.",
             reason: "teacher",
           },
           { status: 401 },
@@ -1452,7 +1452,7 @@ async function runCheckout(
         return refuse(
           screen.paired && screen.connected
             ? "The customer has not approved this sale on the customer screen."
-            : "The customer screen is not connected, so the sale needs your PIN.",
+            : "The customer screen is not connected, so approve the sale yourself.",
         );
       }
       const held = await loadRequest(wanted);
@@ -1550,7 +1550,7 @@ async function runCheckout(
           "A substituted pass is already discounted to the refused pass's " +
           "price, so this ticket cannot take another discount. Take the " +
           "discount off, or sell the substitute on its own. Nothing was " +
-          "charged and your PIN was not used.",
+          "charged.",
         stage: "method",
       },
       { status: 409 },
@@ -1700,7 +1700,7 @@ async function runCheckout(
      * spend still hold. */
     if (teacher === null) {
       return NextResponse.json(
-        { error: "Enter your PIN to discount this sale.", reason: "teacher" },
+        { error: "That approval ran out. Try again to discount this sale.", reason: "teacher" },
         { status: 401 },
       );
     }
@@ -1765,7 +1765,7 @@ async function runCheckout(
     if (overdraftTeacher === null) {
       return NextResponse.json(
         {
-          error: "Enter your PIN to charge past the account balance.",
+          error: "That approval ran out. Try again to charge past the account balance.",
           reason: "teacher",
         },
         { status: 401 },
@@ -1979,7 +1979,7 @@ async function runCheckout(
         {
           error:
             "Could not read the catalog to price the substitute pass: " +
-            `${errMessage(err)} Nothing was charged and your PIN was not used.`,
+            `${errMessage(err)} Nothing was charged.`,
           stage: "method",
         },
         { status: 502 },
@@ -1990,8 +1990,7 @@ async function runCheckout(
         {
           error:
             "There is no substitute pass configured for that one, or the " +
-            "catalog cannot price one today. Nothing was charged and your " +
-            "PIN was not used.",
+            "catalog cannot price one today. Nothing was charged.",
           stage: "method",
         },
         { status: 409 },
@@ -2008,7 +2007,7 @@ async function runCheckout(
           error:
             `This ticket does not hold ${substitution.name}, which is the ` +
             "pass configured to stand in for the refused one. Nothing was " +
-            "charged and your PIN was not used.",
+            "charged.",
           stage: "method",
         },
         { status: 409 },
@@ -2026,7 +2025,7 @@ async function runCheckout(
       if (refusal !== null) {
         return NextResponse.json(
           {
-            error: `${refusal} Nothing was charged and your PIN was not used.`,
+            error: `${refusal} Nothing was charged.`,
             stage: "method",
           },
           { status: 400 },
@@ -2042,7 +2041,7 @@ async function runCheckout(
           {
             error:
               `The substitute's discount cannot be applied to this ticket: ${d}. ` +
-              "Nothing was charged and your PIN was not used.",
+              "Nothing was charged.",
             stage: "method",
           },
           { status: 409 },
@@ -2184,7 +2183,7 @@ async function runCheckout(
     !spendCompToken(teacherTokenRaw as string)
   ) {
     return NextResponse.json(
-      { error: "Enter your PIN to discount this sale.", reason: "teacher" },
+      { error: "That approval ran out. Try again to discount this sale.", reason: "teacher" },
       { status: 401 },
     );
   }
@@ -2196,7 +2195,7 @@ async function runCheckout(
    * authorization. Whichever mode it authorized, it is spent once. */
   if (override !== null && !spendCompToken(override.token)) {
     return NextResponse.json(
-      { error: "Enter your PIN to override this pass.", reason: "teacher" },
+      { error: "That approval ran out. Try again to override this pass.", reason: "teacher" },
       { status: 401 },
     );
   }
@@ -2206,7 +2205,7 @@ async function runCheckout(
    * approve the next one. */
   if (approvalToken !== null && !spendCompToken(approvalToken)) {
     return NextResponse.json(
-      { error: "Enter your PIN to approve this sale.", reason: "teacher" },
+      { error: "That approval ran out. Try again to approve this sale.", reason: "teacher" },
       { status: 401 },
     );
   }
@@ -2317,7 +2316,7 @@ async function runCheckout(
   if (overdraftTeacher !== null && !spendCompToken(overdraftTokenRaw as string)) {
     return NextResponse.json(
       {
-        error: "Enter your PIN to charge past the account balance.",
+        error: "That approval ran out. Try again to charge past the account balance.",
         reason: "teacher",
       },
       { status: 401 },

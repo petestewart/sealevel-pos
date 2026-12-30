@@ -240,7 +240,7 @@ function refusedClause(ask: OverrideAsk): string {
 export const OVERRIDE_REFUSED_ADVICE =
   "That is Mindbody's own rule, not this app's, and it refused the pass " +
   "under your login as well as the studio's, so trying again will get the " +
-  "same answer. Nothing was charged and your PIN was not used.";
+  "same answer. Nothing was charged.";
 
 /** Added to the sentence above when no substitution is configured or the
  *  catalog cannot price one: the two ways through that always exist. */

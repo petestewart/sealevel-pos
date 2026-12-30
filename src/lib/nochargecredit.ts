@@ -107,7 +107,7 @@ export function parseNoChargeCredit(raw: unknown): NoChargeAsk | { error: string
   const token = (nc as { token?: unknown }).token;
   const reason = (nc as { reason?: unknown }).reason;
   if (typeof token !== "string" || token.length === 0) {
-    return { error: "Enter your PIN to give credit at no charge. Nothing was given." };
+    return { error: "That approval ran out. Try again to give credit at no charge. Nothing was given." };
   }
   if (typeof reason !== "string" || !noChargeReasonValid(reason)) {
     return {
